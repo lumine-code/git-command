@@ -46,4 +46,26 @@ describe("Git diff display", () => {
 
     expect(repository.getDiff.calls.argsFor(0)[0].from).toEqual({ type: "empty" });
   });
+
+  it("prepares tracked sections without opening untracked files", async () => {
+    const controller = Object.create(Controller.prototype);
+    const open = spyOn(require("fs/promises"), "open");
+    const repository = {
+      ensureStatusSnapshot: async () => ({
+        head: { unborn: false },
+        files: Array.from({ length: 300 }, (_, index) => ({
+          path: "file-" + index,
+          untracked: true,
+        })),
+      }),
+      getDiff: async () => ({ files: [], rawPatch: "+tracked diff" }),
+      getWorkingDirectory: () => __dirname,
+    };
+
+    const { sections } = await controller.diffData(repository);
+    expect(sections.map(({ id }) => id)).toEqual(["staged", "unstaged", "untracked"]);
+    expect(sections[0].rawPatch).toBe("+tracked diff");
+    expect(typeof sections[2].loadText).toBe("function");
+    expect(open).not.toHaveBeenCalled();
+  });
 });

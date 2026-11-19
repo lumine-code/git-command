@@ -58,6 +58,39 @@ describe("Git command visual diff snapshots", () => {
 
   afterEach(() => report?.destroy());
 
+  it("loads previews only on selection and cancels those that lose their view", async () => {
+    const requests = [];
+    const loadText = jasmine.createSpy("load preview").and.callFake(({ signal }) => {
+      const { promise, resolve } = Promise.withResolvers();
+      requests.push({ signal, resolve });
+      return promise;
+    });
+    data.sections.push({ id: "untracked", title: "Untracked Files", loadText });
+    report = new DiffReport({ data, diffService: bridge, title: "Git Diff" });
+    expect(loadText).not.toHaveBeenCalled();
+
+    const first = report.select("untracked");
+    await Promise.resolve();
+    expect(loadText).toHaveBeenCalledTimes(1);
+    expect(report.body.textContent).toContain("Loading");
+    await report.select("staged");
+    expect(requests[0].signal.aborted).toBeTrue();
+    requests[0].resolve("obsolete");
+    await first;
+    expect(report.body.textContent).toContain("+index");
+    expect(report.body.textContent).not.toContain("obsolete");
+
+    const second = report.select("untracked");
+    await Promise.resolve();
+    requests[1].resolve("current preview");
+    await second;
+    expect(report.body.textContent).toBe("current preview");
+    await report.select("staged");
+    await report.select("untracked");
+    expect(report.body.textContent).toBe("current preview");
+    expect(loadText).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps index and worktree snapshots separate for both layouts", async () => {
     report = new DiffReport({ data, diffService: bridge, title: "Git Diff" });
     expect(report.view.getDiffView()).toBe("unified");
@@ -215,6 +248,7 @@ describe("Git command asynchronous diff reports", () => {
     spyOn(controller, "diffData").and.returnValues(first, Promise.resolve(newer));
     const pending = controller.showDiff(repository, "diff", "Git Diff");
     await controller.showDiff(repository, "diff", "Git Diff");
+    expect(controller.diffData.calls.first().args[2].signal.aborted).toBeTrue();
     resolveFirst({ sections: [], workingDirectory: "obsolete" });
     await pending;
     expect(controller.outputs.show).toHaveBeenCalledTimes(1);

@@ -1,7 +1,12 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { MAX_PREVIEW_LENGTH, readFilePreview } = require("../lib/file-preview");
+const {
+  MAX_PREVIEW_LENGTH,
+  MAX_UNTRACKED_PREVIEW_FILES,
+  readFilePreview,
+  readUntrackedPreviews,
+} = require("../lib/file-preview");
 
 describe("Untracked file previews", () => {
   let directory;
@@ -51,5 +56,37 @@ describe("Untracked file previews", () => {
     expect((await readFilePreview(filePath)).endsWith("\n…")).toBe(true);
     expect(bytesRead).toBeLessThanOrEqual((MAX_PREVIEW_LENGTH + 1) * 4);
     expect(closed).toBe(true);
+  });
+
+  it("bounds the aggregate read and reports omitted files", async () => {
+    const fileNames = Array.from({ length: MAX_UNTRACKED_PREVIEW_FILES }, (_, index) =>
+      String(index),
+    );
+    let activeReads = 0;
+    let peakReads = 0;
+    let bytesRead = 0;
+    const open = spyOn(fs.promises, "open").and.callFake(async () => {
+      activeReads++;
+      peakReads = Math.max(peakReads, activeReads);
+      return {
+        async read(buffer) {
+          bytesRead += buffer.length;
+          buffer.fill("x");
+          return { bytesRead: buffer.length };
+        },
+        async close() {
+          activeReads--;
+        },
+      };
+    });
+
+    const text = await readUntrackedPreviews(directory, fileNames, 1_000);
+    expect(peakReads).toBeLessThanOrEqual(4);
+    expect(activeReads).toBe(0);
+    expect(bytesRead).toBeLessThanOrEqual(256 * 1024);
+    expect(open).toHaveBeenCalledTimes(MAX_UNTRACKED_PREVIEW_FILES);
+    expect(text).toContain(
+      1_000 - MAX_UNTRACKED_PREVIEW_FILES + " additional untracked files omitted.",
+    );
   });
 });
