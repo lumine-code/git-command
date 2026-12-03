@@ -1,12 +1,36 @@
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
 describe("Git command dialogs in editor windows", () => {
+  let temporaryRoot, directory, repository;
+
   beforeEach(async () => {
     jasmine.useRealClock();
+    temporaryRoot = fs.realpathSync.native(os.tmpdir());
+    directory = fs.mkdtempSync(path.join(temporaryRoot, "git-command-windows-"));
+    repository = await lumine.repositories.initialize(directory, { initialBranch: "main" });
     jasmine.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("git-command");
   });
   afterEach(async () => {
     await lumine.packages.deactivatePackage("git-command");
     await lumine.workspace.discardEditorWindows();
+    if (repository) await lumine.repositories.forget(repository);
+    if (directory) {
+      const ownedDirectory = fs.realpathSync.native(directory);
+      if (
+        path.dirname(ownedDirectory) !== temporaryRoot ||
+        !path.basename(ownedDirectory).startsWith("git-command-windows-")
+      )
+        throw new Error("Temporary Git repository escaped its root");
+      await fs.promises.rm(ownedDirectory, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 100,
+      });
+    }
   });
   it("keeps action pickers and modal flows in independent native documents", async () => {
     const workspace = lumine.workspace;
