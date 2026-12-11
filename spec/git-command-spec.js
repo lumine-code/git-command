@@ -229,6 +229,89 @@ describe("git-command", () => {
     expect(result.stdout.trim()).toBe("example.txt");
   });
 
+  it("does not stage the former path after Save As during repository discovery", async () => {
+    editor.setText("unstaged source change\n");
+    await editor.save();
+    const sourcePath = editor.getPath();
+    const discovered = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    const resolveForPath = lumine.repositories.resolveForPath.bind(lumine.repositories);
+    spyOn(lumine.repositories, "resolveForPath").and.callFake(async (candidate, options) => {
+      if (candidate === sourcePath) {
+        discovered.resolve();
+        await resume.promise;
+      }
+      return resolveForPath(candidate, options);
+    });
+    const staging = controller.perform("stage-current-file", {
+      context: { editor, path: sourcePath, repository: null },
+    });
+    try {
+      await Promise.race([
+        discovered.promise,
+        staging.then(() => {
+          throw new Error("Repository discovery was not reached");
+        }),
+      ]);
+      await editor.saveAs(path.join(workingDirectory, "save-as.txt"));
+    } finally {
+      resume.resolve();
+      await staging;
+    }
+    expect(await stagedNames(repository)).toBe("");
+    expect(fs.readFileSync(sourcePath, "utf8")).toBe("unstaged source change\n");
+  });
+
+  it("keeps the original disk changes when Save As supersedes a restore confirmation", async () => {
+    editor.setText("retained disk changes\n");
+    await editor.save();
+    await repository.refreshStatusSnapshot();
+    const entered = Promise.withResolvers();
+    const answer = Promise.withResolvers();
+    spyOn(lumine.window, "confirm").and.callFake(() => {
+      entered.resolve();
+      return answer.promise;
+    });
+    const restoring = lumine.commands.dispatch(
+      editor.getElement(),
+      "git-command:restore-current-file",
+    );
+    const destination = path.join(workingDirectory, "save-as.txt");
+    try {
+      await Promise.race([
+        entered.promise,
+        Promise.resolve(restoring).then(() => {
+          throw new Error("Restore confirmation was not reached");
+        }),
+      ]);
+      editor.setText("new editor contents\n");
+      await editor.saveAs(destination);
+      answer.resolve(0);
+    } finally {
+      answer.resolve(1);
+      await restoring;
+    }
+
+    expect(fs.readFileSync(filePath, "utf8")).toBe("retained disk changes\n");
+    expect(fs.readFileSync(destination, "utf8")).toBe("new editor contents\n");
+  });
+
+  it("dismisses a quick commit when the file is retargeted while its prompt is open", async () => {
+    editor.setText("retained unstaged changes\n");
+    await editor.save();
+    await repository.refreshStatusSnapshot();
+    const previousHead = (await repository.getCommit("HEAD")).sha;
+    await lumine.commands.dispatch(editor.getElement(), "git-command:quick-commit-current-file");
+    expect(controller.modals.inputDialogHost.isVisible()).toBe(true);
+    await editor.saveAs(path.join(workingDirectory, "save-as.txt"));
+    await controller.modals.inputDialog.setQuery("Must not commit a stale path");
+    await lumine.commands.dispatch(controller.modals.inputDialog.getElement(), "core:confirm");
+
+    expect((await repository.getCommit("HEAD")).sha).toBe(previousHead);
+    expect(await stagedNames(repository)).toBe("");
+    expect(controller.modals.inputDialogHost.isVisible()).toBe(false);
+  });
+
   it("shows central status data in an output pane", async () => {
     editor.setText("changed\n");
     await editor.save();

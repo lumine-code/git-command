@@ -155,11 +155,15 @@ describe("Git Command availability", () => {
 
   it("uses the backing document for whole-file operations in an embedded editor", () => {
     const fileEditor = { getPath: () => "/project/notebook.ipynb", isDestroyed: () => false };
+    const embeddedEditor = { getPath: () => "/project/notebook-cell.py" };
+    lumine.repositories.getCommandContext.and.callThrough();
     entry = { unstaged: true };
     spyOn(lumine.repositories, "getForPath").and.callFake((path) =>
       path === fileEditor.getPath() ? repository : null,
     );
-    expect(isActionAvailable("stage-current-file", { context: { fileEditor } })).toBe(true);
+    expect(
+      isActionAvailable("stage-current-file", { context: { fileEditor, embeddedEditor } }),
+    ).toBe(true);
     expect(lumine.repositories.getForPath).toHaveBeenCalledWith("/project/notebook.ipynb");
   });
 });

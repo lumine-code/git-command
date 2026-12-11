@@ -60,4 +60,30 @@ describe("Git command dialogs in editor windows", () => {
     expect(scope.destroyed).toBe(true);
     expect(main.commandLists.has(extra)).toBe(false);
   });
+
+  it("asks for restore confirmation in the originating auxiliary window", async () => {
+    const operations = repository.getOperations();
+    await operations.setConfig("user.name", "Git Command Specs");
+    await operations.setConfig("user.email", "specs@lumine.invalid");
+    await operations.setConfig("commit.gpgSign", "false");
+    const file = path.join(directory, "document.txt");
+    fs.writeFileSync(file, "original\n");
+    await operations.stageFiles(["document.txt"]);
+    await operations.commit("Original file");
+    fs.writeFileSync(file, "edited\n");
+    await repository.refreshStatusSnapshot();
+
+    const extra = await lumine.workspace.openEditorWindow({ show: false });
+    const editor = await lumine.workspace.open(file, {
+      pane: extra.getEditorContainer().getActivePane(),
+    });
+    const mainConfirm = spyOn(lumine.window, "confirm").and.resolveTo(1);
+    const auxiliaryConfirm = spyOn(extra, "confirm").and.resolveTo(1);
+    await lumine.commands.dispatch(editor.getElement(), "git-command:restore-current-file");
+
+    expect(auxiliaryConfirm).toHaveBeenCalledTimes(1);
+    expect(auxiliaryConfirm.calls.mostRecent().args[0].message).toBe("Restore document.txt?");
+    expect(mainConfirm).not.toHaveBeenCalled();
+    expect(fs.readFileSync(file, "utf8")).toBe("edited\n");
+  });
 });
