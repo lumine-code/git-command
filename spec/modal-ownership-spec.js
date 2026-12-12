@@ -188,9 +188,11 @@ describe("Git command modal completion ownership", () => {
       return execute(...args);
     });
     await dispatch("run");
+    expect(controller.modals.inputDialog.getPlaceholderText()).toBe("Example: status --short");
     const pending = controller.modals.confirmInput("status --short");
     await conditionPromise(() => started.calls.count() === 1);
     await dispatch("new-branch");
+    expect(controller.modals.inputDialog.getPlaceholderText()).toBe("");
     controller.modals.inputDialog.setQuery("preserved new prompt");
     const output = spyOn(controller, "showOutput").and.callThrough();
     gate.resolve();
