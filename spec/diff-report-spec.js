@@ -232,7 +232,7 @@ describe("Git command asynchronous diff reports", () => {
   beforeEach(() => {
     const Controller = require("../lib/controller");
     controller = Object.create(Controller.prototype);
-    controller.diffRequests = new Map();
+    controller.reportRequests = new Map();
     controller.commitRequest = 0;
     controller.outputs = {
       show: jasmine.createSpy("show output").and.resolveTo(),
@@ -254,6 +254,39 @@ describe("Git command asynchronous diff reports", () => {
     expect(controller.outputs.show).toHaveBeenCalledTimes(1);
     expect(controller.outputs.show.calls.mostRecent().args[1].diffData).toBe(newer);
   });
+
+  for (const [action, read, field] of [
+    ["logCurrentFile", "getCommits", "commits"],
+    ["blameCurrentFile", "getBlame", "lines"],
+  ]) {
+    it(`abandons ${action} before formatting after its source is retired`, async () => {
+      const editor = lumine.workspace.buildTextEditor();
+      const file = require("node:path").join(lumine.getConfigDirPath(), "report.txt");
+      const pending = Promise.withResolvers();
+      const access = jasmine.createSpy("format report").and.returnValue([]);
+      repository.posixRelativePath = () => "report.txt";
+      repository[read] = jasmine.createSpy(read).and.returnValue(pending.promise);
+      spyOn(lumine.repositories, "getForPath").and.returnValue(repository);
+      try {
+        editor.getBuffer().setPath(file);
+        const request = controller[action]({ context: { editor, path: file, repository } });
+        const signal = repository[read].calls.first().args.at(-1).signal;
+        if (action === "logCurrentFile") editor.destroy();
+        else {
+          editor.getBuffer().setPath(file + ".moved");
+          editor.getBuffer().setPath(file);
+        }
+        expect(signal.aborted).toBeTrue();
+        pending.resolve(Object.defineProperty({}, field, { get: access }));
+        await request;
+        expect(access).not.toHaveBeenCalled();
+        expect(controller.outputs.show).not.toHaveBeenCalled();
+        expect(controller.reportRequests.size).toBe(0);
+      } finally {
+        editor.destroy();
+      }
+    });
+  }
 
   it("ignores a pending diff read after controller destruction", async () => {
     spyOn(controller, "diffData").and.returnValue(

@@ -67,6 +67,32 @@ describe("Git Command native controller", () => {
     expect(capture).toHaveBeenCalledTimes(1);
   });
 
+  it("does not operate on a file renamed away and back during controller loading", async () => {
+    const Controller = require("../lib/controller");
+    const perform = spyOn(Controller.prototype, "perform");
+    const editor = lumine.workspace.buildTextEditor();
+    const buffer = editor.getBuffer();
+    const file = require("node:path").join(lumine.getConfigDirPath(), "captured.txt");
+    try {
+      buffer.setPath(file);
+      spyOn(lumine.repositories, "getCommandContext").and.returnValue({
+        editor,
+        path: file,
+        repository: {},
+      });
+      const importing = deferred();
+      spyOn(main, "loadController").and.returnValue(importing.promise);
+      const pending = main.performAction("stage-current-file");
+      buffer.setPath(file + ".moved");
+      buffer.setPath(file);
+      importing.resolve(Controller);
+      await pending;
+      expect(perform).not.toHaveBeenCalled();
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it("shares controller creation and uses the current borrowed diff service after import", async () => {
     const Controller = require("../lib/controller");
     const perform = spyOn(Controller.prototype, "perform").and.callFake(function () {
