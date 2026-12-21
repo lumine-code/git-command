@@ -85,6 +85,28 @@ describe("Quick commit current-file scope", () => {
     expect(await git(["show", ":other.txt"])).toBe("other staged change\n");
   }
 
+  it("refreshes the commit preview without reopening the prompt or losing the draft", async () => {
+    const key = "git.diffAlgorithm";
+    const previous = lumine.config.get(key);
+    try {
+      await controller.commitDialog({ context: { repository } });
+      const { diffReport, inputDialog } = controller.modals;
+      await inputDialog.setQuery("Keep this draft");
+      const initial = diffReport.data;
+      const algorithm = previous === "minimal" ? "patience" : "minimal";
+      lumine.config.set(key, algorithm);
+      await diffReport.ready;
+      expect(controller.modals.diffReport).toBe(diffReport);
+      expect(diffReport.data).not.toBe(initial);
+      expect(diffReport.data.algorithm).toBe(algorithm);
+      expect(inputDialog.getQuery()).toBe("Keep this draft");
+      expect(controller.modals.inputDialogHost.isVisible()).toBeTrue();
+    } finally {
+      controller.modals.clearPreview();
+      lumine.config.set(key, previous);
+    }
+  });
+
   it("commits a modified current file and preserves unrelated staged changes", async () => {
     editor.setText("active selected change\n");
     await editor.save();

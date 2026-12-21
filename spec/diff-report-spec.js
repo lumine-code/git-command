@@ -58,6 +58,46 @@ describe("Git command visual diff snapshots", () => {
 
   afterEach(() => report?.destroy());
 
+  it("refreshes only the latest algorithm and cancels work when the report closes", async () => {
+    const key = "git.diffAlgorithm";
+    const previous = lumine.config.get(key);
+    const pending = [];
+    data.reload = (signal) => {
+      const { promise, resolve } = Promise.withResolvers();
+      pending.push({ signal, resolve });
+      return promise;
+    };
+    try {
+      lumine.config.set(key, "auto");
+      data.algorithm = "auto";
+      report = new DiffReport({ data, diffService: bridge, title: "Git Diff" });
+      await report.select("unstaged");
+      await report.view.setDiffView("side-by-side");
+      lumine.config.set(key, "myers");
+      await Promise.resolve();
+      lumine.config.set(key, "patience");
+      await Promise.resolve();
+      expect(pending[0].signal.aborted).toBeTrue();
+      const latest = { ...data, algorithm: "patience" };
+      pending[1].resolve(latest);
+      await report.ready;
+      pending[0].resolve({ ...data, algorithm: "myers" });
+      await Promise.resolve();
+      expect(report.data).toBe(latest);
+      expect(report.selected).toBe("unstaged");
+      expect(report.view.getDiffView()).toBe("side-by-side");
+      lumine.config.set(key, "histogram");
+      await Promise.resolve();
+      report.destroy();
+      expect(pending[2].signal.aborted).toBeTrue();
+      pending[2].resolve(data);
+      await report.ready;
+      expect(report.data).toBeNull();
+    } finally {
+      lumine.config.set(key, previous);
+    }
+  });
+
   it("loads previews only on selection and cancels those that lose their view", async () => {
     const requests = [];
     const loadText = jasmine.createSpy("load preview").and.callFake(({ signal }) => {
