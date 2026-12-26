@@ -7,15 +7,6 @@ const path = require("node:path");
 describe("Git command modal completion ownership", () => {
   let directory, temporaryRoot, repository, operations, controller;
 
-  const deferred = () => {
-    let resolve, reject;
-    const promise = new Promise((done, fail) => {
-      resolve = done;
-      reject = fail;
-    });
-    return { promise, resolve, reject };
-  };
-
   beforeEach(async () => {
     temporaryRoot = fs.realpathSync.native(os.tmpdir());
     directory = fs.realpathSync.native(
@@ -61,7 +52,7 @@ describe("Git command modal completion ownership", () => {
   }
 
   it("preserves a newer input prompt when an already-confirmed real Git operation completes", async (t) => {
-    const gate = deferred();
+    const gate = Promise.withResolvers();
     const checkout = operations.checkout.bind(operations);
     const started = t.mock.method(operations, "checkout", async (...args) => {
       await gate.promise;
@@ -87,7 +78,7 @@ describe("Git command modal completion ownership", () => {
   });
 
   it("does not publish an old confirmation failure into a newer input and loading state", async (t) => {
-    const gate = deferred();
+    const gate = Promise.withResolvers();
     const checkoutResult = gate.promise;
     const checkout = t.mock.method(operations, "checkout", () => checkoutResult);
     await dispatch("new-branch");
@@ -108,7 +99,7 @@ describe("Git command modal completion ownership", () => {
   it("keeps a newer branch list when an older confirmed checkout completes", async (t) => {
     await operations.checkout("other", { createNew: true });
     await operations.checkout("main");
-    const gate = deferred();
+    const gate = Promise.withResolvers();
     const checkout = operations.checkout.bind(operations);
     const started = t.mock.method(operations, "checkout", async (...args) => {
       await gate.promise;
@@ -166,7 +157,7 @@ describe("Git command modal completion ownership", () => {
   });
 
   it("does not publish an old commit failure through the dialog handed to its controller callback", async (t) => {
-    const gate = deferred();
+    const gate = Promise.withResolvers();
     const runWorkflowResult = gate.promise;
     const workflow = t.mock.method(operations, "runWorkflow", () => runWorkflowResult);
     await dispatch("commit");
@@ -185,7 +176,7 @@ describe("Git command modal completion ownership", () => {
   });
 
   it("does not open output for an obsolete confirmed custom command", async (t) => {
-    const gate = deferred();
+    const gate = Promise.withResolvers();
     const execute = operations.executeGit.bind(operations);
     const started = t.mock.method(operations, "executeGit", async (...args) => {
       await gate.promise;
@@ -208,7 +199,7 @@ describe("Git command modal completion ownership", () => {
   });
 
   it("keeps a replacement package generation after an already-confirmed checkout completes", async (t) => {
-    const gate = deferred();
+    const gate = Promise.withResolvers();
     const checkout = operations.checkout.bind(operations);
     const started = t.mock.method(operations, "checkout", async (...args) => {
       await gate.promise;
@@ -285,7 +276,7 @@ describe("Git command modal completion ownership", () => {
   it("keeps a newer nested stash step after an older confirmed drop finishes", async (t) => {
     fs.writeFileSync(path.join(directory, "initial.txt"), "stash me\n");
     await operations.stashPush({ message: "nested stash" });
-    const gate = deferred();
+    const gate = Promise.withResolvers();
     const drop = operations.stashDrop.bind(operations);
     const started = t.mock.method(operations, "stashDrop", async (...args) => {
       await gate.promise;

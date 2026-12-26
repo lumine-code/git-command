@@ -1,12 +1,6 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { isDeepStrictEqual } = require("node:util");
-function deferred() {
-  let resolve;
-  const promise = new Promise((accept) => (resolve = accept));
-  return { promise, resolve };
-}
-
 describe("Git Command native controller", () => {
   let main;
   beforeEach(async () => {
@@ -73,7 +67,7 @@ describe("Git Command native controller", () => {
       "getCommandContext",
       () => getCommandContextResult,
     );
-    const importing = deferred();
+    const importing = Promise.withResolvers();
     const loadControllerResult = importing.promise;
     t.mock.method(main, "loadController", () => loadControllerResult);
     const pending = main.performAction("stage-current-file");
@@ -100,7 +94,7 @@ describe("Git Command native controller", () => {
         repository: {},
       };
       t.mock.method(lumine.repositories, "getCommandContext", () => getCommandContextResult2);
-      const importing = deferred();
+      const importing = Promise.withResolvers();
       const loadControllerResult2 = importing.promise;
       t.mock.method(main, "loadController", () => loadControllerResult2);
       const pending = main.performAction("stage-current-file");
@@ -119,7 +113,7 @@ describe("Git Command native controller", () => {
     const perform = t.mock.method(Controller.prototype, "perform", function () {
       return Promise.resolve(this);
     });
-    const importing = deferred();
+    const importing = Promise.withResolvers();
     const loadControllerResult3 = importing.promise;
     t.mock.method(main, "loadController", () => loadControllerResult3);
     const first = main.performAction("status");
@@ -138,7 +132,7 @@ describe("Git Command native controller", () => {
     it(`does not run a Git action after its ${retire} retires during import`, async (t) => {
       const Controller = require("../../lib/controller");
       const perform = t.mock.method(Controller.prototype, "perform", async () => {});
-      const importing = deferred();
+      const importing = Promise.withResolvers();
       const window = testWindow();
       let destroyed = false;
       const editor = { getPath: () => "captured.txt", isDestroyed: () => destroyed };
@@ -163,7 +157,7 @@ describe("Git Command native controller", () => {
   it("keeps a retired import out of a reloaded package generation", async (t) => {
     const oldMain = main;
     const Controller = require("../../lib/controller");
-    const importing = deferred();
+    const importing = Promise.withResolvers();
     const loadControllerResult5 = importing.promise;
     t.mock.method(main, "loadController", () => loadControllerResult5);
     const pending = main.performAction("status");
