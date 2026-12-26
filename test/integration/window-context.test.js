@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -6,11 +8,10 @@ describe("Git command dialogs in editor windows", () => {
   let temporaryRoot, directory, repository;
 
   beforeEach(async () => {
-    jasmine.useRealClock();
     temporaryRoot = fs.realpathSync.native(os.tmpdir());
     directory = fs.mkdtempSync(path.join(temporaryRoot, "git-command-windows-"));
     repository = await lumine.repositories.initialize(directory, { initialBranch: "main" });
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("git-command");
   });
   afterEach(async () => {
@@ -43,25 +44,25 @@ describe("Git command dialogs in editor windows", () => {
     const main = lumine.packages.getActivePackage("git-command").mainModule;
     const local = main.commandLists.get(workspace.getMainWindow()).list;
     const remote = main.commandLists.get(extra).list;
-    expect(local.selectListHost.isVisible()).toBe(true);
-    expect(remote.selectList.getElement().ownerDocument).toBe(extra.getDocument());
+    assert.equal(local.selectListHost.isVisible(), true);
+    assert.equal(remote.selectList.getElement().ownerDocument, extra.getDocument());
     await local.selectList.setQuery("local");
     await remote.selectList.setQuery("remote");
-    expect(local.selectList.getQuery()).toBe("local");
+    assert.equal(local.selectList.getQuery(), "local");
     const scope = main.ensureController().forWindow(extra);
     scope.modals.inputDialogHost.getPanel();
-    expect(scope.modals.inputDialog.getElement().ownerDocument).toBe(extra.getDocument());
+    assert.equal(scope.modals.inputDialog.getElement().ownerDocument, extra.getDocument());
     const output = await scope.outputs.show("native", {
       title: "Native Git output",
       text: "captured",
     });
-    expect(workspace.paneForItem(output).getContainer()).toBe(extra.getEditorContainer());
+    assert.equal(workspace.paneForItem(output).getContainer(), extra.getEditorContainer());
     await workspace.attachWindow(extra);
-    expect(scope.destroyed).toBe(true);
-    expect(main.commandLists.has(extra)).toBe(false);
+    assert.equal(scope.destroyed, true);
+    assert.equal(main.commandLists.has(extra), false);
   });
 
-  it("asks for restore confirmation in the originating auxiliary window", async () => {
+  it("asks for restore confirmation in the originating auxiliary window", async (t) => {
     const operations = repository.getOperations();
     await operations.setConfig("user.name", "Git Command Specs");
     await operations.setConfig("user.email", "specs@lumine.invalid");
@@ -77,13 +78,13 @@ describe("Git command dialogs in editor windows", () => {
     const editor = await lumine.workspace.open(file, {
       pane: extra.getEditorContainer().getActivePane(),
     });
-    const mainConfirm = spyOn(lumine.window, "confirm").and.resolveTo(1);
-    const auxiliaryConfirm = spyOn(extra, "confirm").and.resolveTo(1);
+    const mainConfirm = t.mock.method(lumine.window, "confirm", async () => 1);
+    const auxiliaryConfirm = t.mock.method(extra, "confirm", async () => 1);
     await lumine.commands.dispatch(editor.getElement(), "git-command:restore-current-file");
 
-    expect(auxiliaryConfirm).toHaveBeenCalledTimes(1);
-    expect(auxiliaryConfirm.calls.mostRecent().args[0].message).toBe("Restore document.txt?");
-    expect(mainConfirm).not.toHaveBeenCalled();
-    expect(fs.readFileSync(file, "utf8")).toBe("edited\n");
+    assert.equal(auxiliaryConfirm.mock.callCount(), 1);
+    assert.equal(auxiliaryConfirm.mock.calls.at(-1).arguments[0].message, "Restore document.txt?");
+    assert.equal(mainConfirm.mock.callCount(), 0);
+    assert.equal(fs.readFileSync(file, "utf8"), "edited\n");
   });
 });

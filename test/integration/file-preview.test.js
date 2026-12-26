@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -6,7 +8,7 @@ const {
   MAX_UNTRACKED_PREVIEW_FILES,
   readFilePreview,
   readUntrackedPreviews,
-} = require("../lib/file-preview");
+} = require("../../lib/file-preview");
 
 describe("Untracked file previews", () => {
   let directory;
@@ -22,22 +24,22 @@ describe("Untracked file previews", () => {
   it("preserves small UTF-8 files", async () => {
     const text = "Zażółć gęślą jaźń 🦊\n";
     fs.writeFileSync(filePath, text);
-    expect(await readFilePreview(filePath)).toBe(text);
+    assert.equal(await readFilePreview(filePath), text);
   });
 
   it("truncates previews by text length", async () => {
     const text = "ż".repeat(MAX_PREVIEW_LENGTH + 1);
     fs.writeFileSync(filePath, text);
-    expect(await readFilePreview(filePath)).toBe(`${text.slice(0, MAX_PREVIEW_LENGTH)}\n…`);
+    assert.equal(await readFilePreview(filePath), `${text.slice(0, MAX_PREVIEW_LENGTH)}\n…`);
   });
 
-  it("bounds the bytes read from a large untracked file", async () => {
+  it("bounds the bytes read from a large untracked file", async (t) => {
     fs.writeFileSync(filePath, "x");
     fs.truncateSync(filePath, 128 * 1024 * 1024);
     const open = fs.promises.open.bind(fs.promises);
     let bytesRead = 0;
     let closed = false;
-    spyOn(fs.promises, "open").and.callFake(async (...args) => {
+    t.mock.method(fs.promises, "open", async (...args) => {
       const file = await open(...args);
       const read = file.read.bind(file);
       const close = file.close.bind(file);
@@ -53,19 +55,19 @@ describe("Untracked file previews", () => {
       return file;
     });
 
-    expect((await readFilePreview(filePath)).endsWith("\n…")).toBe(true);
-    expect(bytesRead).toBeLessThanOrEqual((MAX_PREVIEW_LENGTH + 1) * 4);
-    expect(closed).toBe(true);
+    assert.equal((await readFilePreview(filePath)).endsWith("\n…"), true);
+    assert.ok(bytesRead <= (MAX_PREVIEW_LENGTH + 1) * 4);
+    assert.equal(closed, true);
   });
 
-  it("bounds the aggregate read and reports omitted files", async () => {
+  it("bounds the aggregate read and reports omitted files", async (t) => {
     const fileNames = Array.from({ length: MAX_UNTRACKED_PREVIEW_FILES }, (_, index) =>
       String(index),
     );
     let activeReads = 0;
     let peakReads = 0;
     let bytesRead = 0;
-    const open = spyOn(fs.promises, "open").and.callFake(async () => {
+    const open = t.mock.method(fs.promises, "open", async () => {
       activeReads++;
       peakReads = Math.max(peakReads, activeReads);
       return {
@@ -81,12 +83,12 @@ describe("Untracked file previews", () => {
     });
 
     const text = await readUntrackedPreviews(directory, fileNames, 1_000);
-    expect(peakReads).toBeLessThanOrEqual(4);
-    expect(activeReads).toBe(0);
-    expect(bytesRead).toBeLessThanOrEqual(256 * 1024);
-    expect(open).toHaveBeenCalledTimes(MAX_UNTRACKED_PREVIEW_FILES);
-    expect(text).toContain(
-      1_000 - MAX_UNTRACKED_PREVIEW_FILES + " additional untracked files omitted.",
+    assert.ok(peakReads <= 4);
+    assert.ok(activeReads === 0);
+    assert.ok(bytesRead <= 256 * 1024);
+    assert.equal(open.mock.callCount(), MAX_UNTRACKED_PREVIEW_FILES);
+    assert.ok(
+      text.includes(1_000 - MAX_UNTRACKED_PREVIEW_FILES + " additional untracked files omitted."),
     );
   });
 });

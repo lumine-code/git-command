@@ -36,9 +36,15 @@ module.exports = [
     },
   },
   {
-    files: ["spec/**", "**/*-spec.js"],
+    files: ["test/integration/**"],
     languageOptions: {
-      globals: { ...globals.jasmine },
+      globals: {
+        conditionPromise: "readonly",
+        emitterEventPromise: "readonly",
+        flushMicrotasks: "readonly",
+        timeoutPromise: "readonly",
+        waitForFrames: "readonly",
+      },
     },
     rules: {
       "n/no-missing-require": "off",

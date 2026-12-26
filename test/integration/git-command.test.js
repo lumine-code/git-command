@@ -1,7 +1,10 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { ACTIONS } = require("../lib/command-list");
+const { ACTIONS } = require("../../lib/command-list");
 
 describe("git-command", () => {
   let controller;
@@ -30,7 +33,7 @@ describe("git-command", () => {
     await operations.commit("Initial commit");
 
     editor = await lumine.workspace.open(filePath);
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     const activation = lumine.packages.activatePackage("git-command");
     const opening = lumine.commands.dispatch(
       lumine.workspace.getElement(),
@@ -92,31 +95,38 @@ describe("git-command", () => {
   it("registers its commands and opens the select list in a modal panel", () => {
     lumine.commands.dispatch(lumine.workspace.getElement(), "git-command:show-command-list");
 
-    expect(main.commandList.selectListHost.isVisible()).toBe(true);
-    expect(main.commandList.selectListHost.getPanel().isVisible()).toBe(true);
-    expect(main.commandList.selectList.getElement().textContent).toContain(
-      "Quick commit current file",
+    assert.equal(main.commandList.selectListHost.isVisible(), true);
+    assert.equal(main.commandList.selectListHost.getPanel().isVisible(), true);
+    assert.ok(
+      main.commandList.selectList.getElement().textContent.includes("Quick commit current file"),
     );
-    expect(main.commandList.selectList.getItems()).toEqual(jasmine.arrayWithExactContents(ACTIONS));
-    expect(
-      main.commandList.selectList.getElement().querySelectorAll(".select-list-separator").length,
-    ).toBeGreaterThan(0);
+    const byAction = (a, b) => a.action.localeCompare(b.action);
+    assert.deepEqual(
+      main.commandList.selectList.getItems().toSorted(byAction),
+      ACTIONS.toSorted(byAction),
+    );
+    assert.ok(
+      main.commandList.selectList.getElement().querySelectorAll(".select-list-separator").length >
+        0,
+    );
 
     const commands = lumine.commands.findCommands({ target: lumine.workspace.getElement() });
-    expect(commands.find(({ name }) => name === "git-command:show-command-list").modal).toBe(
+    assert.equal(
+      commands.find(({ name }) => name === "git-command:show-command-list").modal,
       "Git command",
     );
-    expect(commands.find(({ name }) => name === "git-command:commit").modal).toBe("Commit");
+    assert.equal(commands.find(({ name }) => name === "git-command:commit").modal, "Commit");
   });
 
-  it("routes a dispatched action through the controller", () => {
-    spyOn(controller, "perform").and.returnValue(Promise.resolve());
+  it("routes a dispatched action through the controller", (t) => {
+    const performResult = Promise.resolve();
+    t.mock.method(controller, "perform", () => performResult);
 
     lumine.commands.dispatch(lumine.workspace.getElement(), "git-command:stage-all");
 
-    const [action, options] = controller.perform.calls.mostRecent().args;
-    expect(action).toBe("stage-all");
-    expect(options.event.target).toBe(lumine.workspace.getElement());
+    const [action, options] = controller.perform.mock.calls.at(-1).arguments;
+    assert.equal(action, "stage-all");
+    assert.equal(options.event.target, lumine.workspace.getElement());
   });
 
   it("dispatches repository actions to pinned B and file actions to focused A", async () => {
@@ -125,13 +135,13 @@ describe("git-command", () => {
     await editor.save();
     fs.writeFileSync(other.filePath, "change in pinned B\n");
     lumine.repositories.setActiveRepository(other.repository, { pin: true });
-    expect(lumine.workspace.getActiveTextEditor()).toBe(editor);
+    assert.equal(lumine.workspace.getActiveTextEditor(), editor);
     await lumine.commands.dispatch(lumine.workspace.getElement(), "git-command:stage-all");
-    expect(await stagedNames(other.repository)).toBe("other.txt");
-    expect(await stagedNames(repository)).toBe("");
+    assert.equal(await stagedNames(other.repository), "other.txt");
+    assert.equal(await stagedNames(repository), "");
     await lumine.commands.dispatch(lumine.workspace.getElement(), "git-command:stage-current-file");
-    expect(await stagedNames(repository)).toBe("example.txt");
-    expect(lumine.repositories.getActiveRepository()).toBe(other.repository);
+    assert.equal(await stagedNames(repository), "example.txt");
+    assert.equal(lumine.repositories.getActiveRepository(), other.repository);
   });
 
   it("uses a non-active editor's dispatch target for file actions", async () => {
@@ -146,9 +156,9 @@ describe("git-command", () => {
       lumine.views.getView(originatingEditor),
       "git-command:stage-current-file",
     );
-    expect(lumine.workspace.getActiveTextEditor()).toBe(editor);
-    expect(await stagedNames(other.repository)).toBe("other.txt");
-    expect(await stagedNames(repository)).toBe("");
+    assert.equal(lumine.workspace.getActiveTextEditor(), editor);
+    assert.equal(await stagedNames(other.repository), "other.txt");
+    assert.equal(await stagedNames(repository), "");
   });
 
   it("coexists with the bundled Command Palette", async () => {
@@ -162,42 +172,46 @@ describe("git-command", () => {
     await lumine.views.getNextUpdatePromise();
 
     const { selectListHost, selectList } = commandPalette.mainModule.list;
-    expect(selectListHost.isVisible()).toBe(true);
-    expect(selectList.getItems().some(({ name }) => name === "git-command:show-command-list")).toBe(
+    assert.equal(selectListHost.isVisible(), true);
+    assert.equal(
+      selectList.getItems().some(({ name }) => name === "git-command:show-command-list"),
       true,
     );
   });
 
-  it("uses close and push primary actions for the two command kinds", async () => {
-    const perform = spyOn(controller, "perform").and.returnValue(Promise.resolve());
+  it("uses close and push primary actions for the two command kinds", async (t) => {
+    const performResult2 = Promise.resolve();
+    const perform = t.mock.method(controller, "perform", () => performResult2);
     const host = main.commandList.selectListHost;
     const list = main.commandList.selectList;
 
     host.show();
     await list.selectItemById("stage-all");
     const closed = await list.confirmSelection();
-    expect(closed.action.disposition).toBe("close");
-    expect(perform.calls.mostRecent().args[0]).toBe("stage-all");
-    expect(perform.calls.mostRecent().args[1].crumb).toBe("Stage all");
-    expect(perform.calls.mostRecent().args[1].event.context.window).toBe(
+    assert.equal(closed.action.disposition, "close");
+    assert.equal(perform.mock.calls.at(-1).arguments[0], "stage-all");
+    assert.equal(perform.mock.calls.at(-1).arguments[1].crumb, "Stage all");
+    assert.equal(
+      perform.mock.calls.at(-1).arguments[1].event.context.window,
       lumine.workspace.getMainWindow(),
     );
-    expect(host.isVisible()).toBe(false);
+    assert.equal(host.isVisible(), false);
 
     host.show();
     await list.selectItemById("commit");
     const pushed = await list.confirmSelection();
-    expect(pushed.action.disposition).toBe("push");
-    expect(perform.calls.mostRecent().args[0]).toBe("commit");
-    expect(perform.calls.mostRecent().args[1].crumb).toBe("Commit");
-    expect(perform.calls.mostRecent().args[1].event.context.window).toBe(
+    assert.equal(pushed.action.disposition, "push");
+    assert.equal(perform.mock.calls.at(-1).arguments[0], "commit");
+    assert.equal(perform.mock.calls.at(-1).arguments[1].crumb, "Commit");
+    assert.equal(
+      perform.mock.calls.at(-1).arguments[1].event.context.window,
       lumine.workspace.getMainWindow(),
     );
-    expect(host.isVisible()).toBe(true);
+    assert.equal(host.isVisible(), true);
   });
 
-  it("runs a live selection through its stable item action", async () => {
-    const onConfirm = jasmine.createSpy("onConfirm").and.resolveTo(true);
+  it("runs a live selection through its stable item action", async (t) => {
+    const onConfirm = t.mock.fn(async () => true);
     const item = {
       branch: "topic",
       label: "topic",
@@ -207,13 +221,13 @@ describe("git-command", () => {
 
     await controller.modals.showSelection({ items: [item], onConfirm });
     const list = controller.modals.selectList;
-    expect(list.getSelectedItemId()).toBe("branch:topic");
+    assert.equal(list.getSelectedItemId(), "branch:topic");
     const result = await list.confirmSelection();
 
-    expect(result.action.disposition).toBe("stay");
-    expect(onConfirm.calls.mostRecent().args[0]).toBe(item);
-    expect(typeof onConfirm.calls.mostRecent().args[1]).toBe("function");
-    expect(controller.modals.selectListHost.isVisible()).toBe(false);
+    assert.equal(result.action.disposition, "stay");
+    assert.equal(onConfirm.mock.calls.at(-1).arguments[0], item);
+    assert.equal(typeof onConfirm.mock.calls.at(-1).arguments[1], "function");
+    assert.equal(controller.modals.selectListHost.isVisible(), false);
   });
 
   it("stages the active file through repository operations", async () => {
@@ -226,17 +240,17 @@ describe("git-command", () => {
       ["diff", "--cached", "--name-only"],
       workingDirectory,
     );
-    expect(result.stdout.trim()).toBe("example.txt");
+    assert.equal(result.stdout.trim(), "example.txt");
   });
 
-  it("does not stage the former path after Save As during repository discovery", async () => {
+  it("does not stage the former path after Save As during repository discovery", async (t) => {
     editor.setText("unstaged source change\n");
     await editor.save();
     const sourcePath = editor.getPath();
     const discovered = Promise.withResolvers();
     const resume = Promise.withResolvers();
     const resolveForPath = lumine.repositories.resolveForPath.bind(lumine.repositories);
-    spyOn(lumine.repositories, "resolveForPath").and.callFake(async (candidate, options) => {
+    t.mock.method(lumine.repositories, "resolveForPath", async (candidate, options) => {
       if (candidate === sourcePath) {
         discovered.resolve();
         await resume.promise;
@@ -258,17 +272,17 @@ describe("git-command", () => {
       resume.resolve();
       await staging;
     }
-    expect(await stagedNames(repository)).toBe("");
-    expect(fs.readFileSync(sourcePath, "utf8")).toBe("unstaged source change\n");
+    assert.equal(await stagedNames(repository), "");
+    assert.equal(fs.readFileSync(sourcePath, "utf8"), "unstaged source change\n");
   });
 
-  it("keeps the original disk changes when Save As supersedes a restore confirmation", async () => {
+  it("keeps the original disk changes when Save As supersedes a restore confirmation", async (t) => {
     editor.setText("retained disk changes\n");
     await editor.save();
     await repository.refreshStatusSnapshot();
     const entered = Promise.withResolvers();
     const answer = Promise.withResolvers();
-    spyOn(lumine.window, "confirm").and.callFake(() => {
+    t.mock.method(lumine.window, "confirm", () => {
       entered.resolve();
       return answer.promise;
     });
@@ -292,8 +306,8 @@ describe("git-command", () => {
       await restoring;
     }
 
-    expect(fs.readFileSync(filePath, "utf8")).toBe("retained disk changes\n");
-    expect(fs.readFileSync(destination, "utf8")).toBe("new editor contents\n");
+    assert.equal(fs.readFileSync(filePath, "utf8"), "retained disk changes\n");
+    assert.equal(fs.readFileSync(destination, "utf8"), "new editor contents\n");
   });
 
   it("dismisses a quick commit when the file is retargeted while its prompt is open", async () => {
@@ -302,14 +316,14 @@ describe("git-command", () => {
     await repository.refreshStatusSnapshot();
     const previousHead = (await repository.getCommit("HEAD")).sha;
     await lumine.commands.dispatch(editor.getElement(), "git-command:quick-commit-current-file");
-    expect(controller.modals.inputDialogHost.isVisible()).toBe(true);
+    assert.equal(controller.modals.inputDialogHost.isVisible(), true);
     await editor.saveAs(path.join(workingDirectory, "save-as.txt"));
     await controller.modals.inputDialog.setQuery("Must not commit a stale path");
     await lumine.commands.dispatch(controller.modals.inputDialog.getElement(), "core:confirm");
 
-    expect((await repository.getCommit("HEAD")).sha).toBe(previousHead);
-    expect(await stagedNames(repository)).toBe("");
-    expect(controller.modals.inputDialogHost.isVisible()).toBe(false);
+    assert.equal((await repository.getCommit("HEAD")).sha, previousHead);
+    assert.equal(await stagedNames(repository), "");
+    assert.equal(controller.modals.inputDialogHost.isVisible(), false);
   });
 
   it("shows central status data in an output pane", async () => {
@@ -319,9 +333,9 @@ describe("git-command", () => {
     await controller.showStatus();
 
     const output = lumine.workspace.getActivePaneItem();
-    expect(output.getTitle()).toBe("Git Status");
-    expect(output.getElement().textContent).toContain("example.txt");
-    expect(output.serialize).toBeUndefined();
+    assert.equal(output.getTitle(), "Git Status");
+    assert.ok(output.getElement().textContent.includes("example.txt"));
+    assert.equal(output.serialize, undefined);
   });
 
   it("renders the staged index separately from later worktree edits", async () => {
@@ -333,10 +347,10 @@ describe("git-command", () => {
 
     const text = await controller.diffText(repository, ["example.txt"]);
 
-    expect(text).toContain("Staged changes");
-    expect(text).toContain("+staged");
-    expect(text).toContain("Unstaged changes");
-    expect(text).toContain("+worktree");
+    assert.ok(text.includes("Staged changes"));
+    assert.ok(text.includes("+staged"));
+    assert.ok(text.includes("Unstaged changes"));
+    assert.ok(text.includes("+worktree"));
   });
 
   for (const method of ["diffCurrentFile", "diffAll"]) {
@@ -351,31 +365,32 @@ describe("git-command", () => {
       await controller[method]();
       const output = lumine.workspace.getActivePaneItem();
       const report = output.diffReport;
-      expect(report.view.getDiffView()).toBe("unified");
-      expect(report.view.props.readOnly).toBe(true);
+      assert.equal(report.view.getDiffView(), "unified");
+      assert.equal(report.view.props.readOnly, true);
       for (const mode of ["unified", "side-by-side"]) {
         await report.view.setDiffView(mode);
         await report.select("staged");
-        expect(report.view.props.multiFilePatch.toString()).toContain("+staged");
-        expect(report.view.props.multiFilePatch.toString()).not.toContain("+worktree");
+        assert.ok(report.view.props.multiFilePatch.toString().includes("+staged"));
+        assert.ok(!report.view.props.multiFilePatch.toString().includes("+worktree"));
         await report.select("unstaged");
-        expect(report.view.props.multiFilePatch.toString()).toContain("-staged");
-        expect(report.view.props.multiFilePatch.toString()).toContain("+worktree");
-        expect(report.view.getDiffView()).toBe(mode);
-        expect(report.element.querySelectorAll("lumine-text-editor").length).toBe(
+        assert.ok(report.view.props.multiFilePatch.toString().includes("-staged"));
+        assert.ok(report.view.props.multiFilePatch.toString().includes("+worktree"));
+        assert.equal(report.view.getDiffView(), mode);
+        assert.equal(
+          report.element.querySelectorAll("lumine-text-editor").length,
           mode === "side-by-side" ? 2 : 1,
         );
       }
       lumine.workspace.getActivePane().activateItem(editor);
       await controller[method]();
       const next = lumine.workspace.getActivePaneItem();
-      expect(next).not.toBe(output);
-      expect(next.getSingletonKey()).not.toBe(output.getSingletonKey());
-      expect(output.diffReport.selected).toBe("unstaged");
-      expect(output.diffReport.view.getDiffView()).toBe("side-by-side");
+      assert.notEqual(next, output);
+      assert.notEqual(next.getSingletonKey(), output.getSingletonKey());
+      assert.equal(output.diffReport.selected, "unstaged");
+      assert.equal(output.diffReport.view.getDiffView(), "side-by-side");
       const staged = await lumine.repositories.executeGit(["diff", "--cached"], workingDirectory);
-      expect(staged.stdout).toContain("+staged");
-      expect(staged.stdout).not.toContain("+worktree");
+      assert.ok(staged.stdout.includes("+staged"));
+      assert.ok(!staged.stdout.includes("+worktree"));
     });
   }
 
@@ -388,9 +403,9 @@ describe("git-command", () => {
       await report.select(section);
       for (const mode of ["unified", "side-by-side"]) {
         await report.view.setDiffView(mode);
-        expect(report.view.props.multiFilePatch.getFilePatches()).toEqual([]);
-        expect(report.element.querySelector(".git-panel-FilePatchView-header")).toBeNull();
-        expect(report.element.textContent).toContain("No changes to display");
+        assert.deepEqual(report.view.props.multiFilePatch.getFilePatches(), []);
+        assert.equal(report.element.querySelector(".git-panel-FilePatchView-header"), null);
+        assert.ok(report.element.textContent.includes("No changes to display"));
       }
     }
     lumine.workspace.getActivePane().activateItem(editor);
@@ -398,29 +413,30 @@ describe("git-command", () => {
     await editor.save();
     await controller.diffCurrentFile();
     const changed = lumine.workspace.getActivePaneItem();
-    expect(changed).not.toBe(output);
-    expect(report.view.getDiffView()).toBe("side-by-side");
-    expect(report.view.props.multiFilePatch.anyPresent()).toBe(false);
+    assert.notEqual(changed, output);
+    assert.equal(report.view.getDiffView(), "side-by-side");
+    assert.equal(report.view.props.multiFilePatch.anyPresent(), false);
     await changed.diffReport.select("unstaged");
-    expect(changed.diffReport.view.props.multiFilePatch.anyPresent()).toBe(true);
-    expect(
+    assert.equal(changed.diffReport.view.props.multiFilePatch.anyPresent(), true);
+    assert.notEqual(
       changed.diffReport.element.querySelector(".git-panel-FilePatchView-header"),
-    ).not.toBeNull();
+      null,
+    );
     editor.setText("initial\n");
     await editor.save();
     lumine.workspace.getActivePane().activateItem(editor);
     await controller.diffCurrentFile();
-    expect(report.view.getDiffView()).toBe("side-by-side");
-    expect(report.view.props.multiFilePatch.getFilePatches()).toEqual([]);
-    expect(report.element.querySelector(".git-panel-FilePatchView-header")).toBeNull();
-    expect(report.element.textContent).toContain("No changes to display");
+    assert.equal(report.view.getDiffView(), "side-by-side");
+    assert.deepEqual(report.view.props.multiFilePatch.getFilePatches(), []);
+    assert.equal(report.element.querySelector(".git-panel-FilePatchView-header"), null);
+    assert.ok(report.element.textContent.includes("No changes to display"));
   });
 
   it("reconnects Git Panel diffs after provider unload while retaining the text report", async () => {
-    expect(lumine.packages.isPackageActive("git-panel")).toBe(false);
+    assert.equal(lumine.packages.isPackageActive("git-panel"), false);
     const provider = await lumine.packages.activatePackage("git-panel");
     const previousService = provider.mainModule.provideDiff();
-    expect(main.diffService).toBe(previousService);
+    assert.equal(main.diffService, previousService);
     editor.setText("worktree\n");
     await editor.save();
     await controller.diffAll();
@@ -428,16 +444,16 @@ describe("git-command", () => {
     await report.view.setDiffView("side-by-side");
     const previousPatch = report.patches.get("unstaged");
     await lumine.packages.unloadPackage("git-panel");
-    expect(main.diffService).toBeNull();
-    expect(report.view).toBeNull();
-    expect(previousPatch.isDisposed()).toBe(true);
-    expect(report.body.textContent).toContain("Git Panel diff service is inactive");
-    expect(report.body.textContent).toContain("+worktree");
+    assert.equal(main.diffService, null);
+    assert.equal(report.view, null);
+    assert.equal(previousPatch.isDisposed(), true);
+    assert.ok(report.body.textContent.includes("Git Panel diff service is inactive"));
+    assert.ok(report.body.textContent.includes("+worktree"));
     const nextProvider = await lumine.packages.activatePackage("git-panel");
-    expect(main.diffService).toBe(nextProvider.mainModule.provideDiff());
-    expect(main.diffService).not.toBe(previousService);
-    expect(report.view.getDiffView()).toBe("side-by-side");
-    expect(lumine.packages.isPackageActive("git-panel")).toBe(true);
+    assert.equal(main.diffService, nextProvider.mainModule.provideDiff());
+    assert.notEqual(main.diffService, previousService);
+    assert.equal(report.view.getDiffView(), "side-by-side");
+    assert.equal(lumine.packages.isPackageActive("git-panel"), true);
   });
 
   it("does not let an obsolete provider edge clear its replacement", () => {
@@ -445,35 +461,41 @@ describe("git-command", () => {
     const first = main.consumeDiff(bridge);
     const second = main.consumeDiff(bridge);
     first.dispose();
-    expect(main.diffService).toBe(bridge);
-    expect(controller.diffService).toBe(bridge);
+    assert.equal(main.diffService, bridge);
+    assert.equal(controller.diffService, bridge);
     second.dispose();
-    expect(main.diffService).toBeNull();
-    expect(controller.diffService).toBeNull();
+    assert.equal(main.diffService, null);
+    assert.equal(controller.diffService, null);
   });
 
-  it("opens existing changed files without opening ignored paths or directories", async () => {
+  it("opens existing changed files without opening ignored paths or directories", async (t) => {
     const ignoredPath = path.join(workingDirectory, "ignored.txt");
     fs.writeFileSync(ignoredPath, "ignored\n");
     fs.mkdirSync(path.join(workingDirectory, "nested-repository"));
-    spyOn(repository, "ensureStatusSnapshot").and.resolveTo({
+    const ensureStatusSnapshotResult = {
       files: [
         { path: "ignored.txt", ignored: true },
         { path: "missing.txt" },
         { path: "nested-repository" },
         { path: "example.txt" },
       ],
-    });
-    const open = spyOn(lumine.workspace, "open").and.resolveTo(editor);
-    const notification = spyOn(lumine.notifications, "addSuccess");
+    };
+    t.mock.method(repository, "ensureStatusSnapshot", async () => ensureStatusSnapshotResult);
+    const openResult = editor;
+    const open = t.mock.method(lumine.workspace, "open", async () => openResult);
+    const notification = t.mock.method(lumine.notifications, "addSuccess", () => {});
 
     await controller.openChangedFiles();
 
-    expect(open).toHaveBeenCalledOnceWith(
-      path.join(repository.getWorkingDirectory(), "example.txt"),
-      { activatePane: false },
+    assert.deepEqual(
+      open.mock.calls.map((call) => call.arguments),
+      [[path.join(repository.getWorkingDirectory(), "example.txt"), { activatePane: false }]],
     );
-    expect(notification).toHaveBeenCalledWith("Opened 1 changed file");
+    assert.ok(
+      notification.mock.calls.some((call) =>
+        isDeepStrictEqual(call.arguments, ["Opened 1 changed file"]),
+      ),
+    );
   });
 
   it("previews and quick-commits the active file", async () => {
@@ -481,8 +503,8 @@ describe("git-command", () => {
     await editor.save();
 
     await controller.quickCommitCurrentFile({ crumb: "Quick commit" });
-    expect(controller.modals.preview.textContent).toContain("-initial");
-    expect(controller.modals.preview.textContent).toContain("+quick change");
+    assert.ok(controller.modals.preview.textContent.includes("-initial"));
+    assert.ok(controller.modals.preview.textContent.includes("+quick change"));
 
     await controller.modals.inputDialog.setQuery("Quick update");
     await lumine.commands.dispatch(controller.modals.inputDialog.getElement(), "core:confirm");
@@ -491,7 +513,7 @@ describe("git-command", () => {
       ["log", "-1", "--format=%s"],
       workingDirectory,
     );
-    expect(result.stdout.trim()).toBe("Quick update");
+    assert.equal(result.stdout.trim(), "Quick update");
   });
 
   it("uses Side by Side in the commit preview without changing the commit workflow", async () => {
@@ -500,15 +522,15 @@ describe("git-command", () => {
     await editor.save();
     await controller.quickCommitCurrentFile({ crumb: "Quick commit" });
     const report = controller.modals.diffReport;
-    expect(report.selected).toBe("unstaged");
-    expect(report.view.getDiffView()).toBe("unified");
+    assert.equal(report.selected, "unstaged");
+    assert.equal(report.view.getDiffView(), "unified");
     await report.view.setDiffView("side-by-side");
-    expect(report.element.querySelectorAll("lumine-text-editor").length).toBe(2);
+    assert.equal(report.element.querySelectorAll("lumine-text-editor").length, 2);
     const stagedBefore = await lumine.repositories.executeGit(
       ["diff", "--cached", "--name-only"],
       workingDirectory,
     );
-    expect(stagedBefore.stdout).toBe("");
+    assert.equal(stagedBefore.stdout, "");
 
     await controller.modals.inputDialog.setQuery("Visual preview update");
     await lumine.commands.dispatch(controller.modals.inputDialog.getElement(), "core:confirm");
@@ -516,9 +538,9 @@ describe("git-command", () => {
       ["log", "-1", "--format=%s"],
       workingDirectory,
     );
-    expect(result.stdout.trim()).toBe("Visual preview update");
-    expect(controller.modals.diffReport).toBeNull();
-    expect(report.destroyed).toBe(true);
+    assert.equal(result.stdout.trim(), "Visual preview update");
+    assert.equal(controller.modals.diffReport, null);
+    assert.equal(report.destroyed, true);
   });
 
   it("creates stashes through the repository operation facade", async () => {
@@ -529,8 +551,8 @@ describe("git-command", () => {
     await controller.modals.confirmInput("Saved work");
 
     const result = await lumine.repositories.executeGit(["stash", "list"], workingDirectory);
-    expect(result.stdout).toContain("Saved work");
-    expect(fs.readFileSync(filePath, "utf8").replace(/\r\n/g, "\n")).toBe("initial\n");
+    assert.ok(result.stdout.includes("Saved work"));
+    assert.equal(fs.readFileSync(filePath, "utf8").replace(/\r\n/g, "\n"), "initial\n");
   });
 
   it("blocks commits on configured protected branches", async () => {
@@ -539,11 +561,11 @@ describe("git-command", () => {
     await controller.commit();
     const previousHead = repository.getStatusSnapshot().head.oid;
     await controller.modals.confirmInput("Blocked commit");
-    expect(controller.modals.inputDialogHost.isVisible()).toBe(true);
-    expect(controller.modals.inputDialog.getElement().textContent).toContain(
-      "protected branch main",
+    assert.equal(controller.modals.inputDialogHost.isVisible(), true);
+    assert.ok(
+      controller.modals.inputDialog.getElement().textContent.includes("protected branch main"),
     );
-    expect(repository.getStatusSnapshot().head.oid).toBe(previousHead);
+    assert.equal(repository.getStatusSnapshot().head.oid, previousHead);
   });
 
   it("keeps the commit dialog open when HEAD changes after its preview", async () => {
@@ -551,24 +573,24 @@ describe("git-command", () => {
     await editor.save();
     await repository.getOperations().stageFiles(["example.txt"]);
     await lumine.commands.dispatch(lumine.workspace.getElement(), "git-command:commit");
-    expect(controller.modals.inputDialogHost.isVisible()).toBe(true);
+    assert.equal(controller.modals.inputDialogHost.isVisible(), true);
     await repository.getOperations().commit("Concurrent commit");
     const current = await repository.refreshStatusSnapshot();
     await controller.modals.inputDialog.setQuery("Obsolete preview commit");
     await lumine.commands.dispatch(controller.modals.inputDialog.getElement(), "core:confirm");
-    expect(controller.modals.inputDialogHost.isVisible()).toBe(true);
-    expect(controller.modals.inputDialog.getElement().textContent).toContain("HEAD changed");
-    expect(repository.getStatusSnapshot().head.oid).toBe(current.head.oid);
+    assert.equal(controller.modals.inputDialogHost.isVisible(), true);
+    assert.ok(controller.modals.inputDialog.getElement().textContent.includes("HEAD changed"));
+    assert.equal(repository.getStatusSnapshot().head.oid, current.head.oid);
     const latest = await repository.getCommit("HEAD");
-    expect(latest.subject).toBe("Concurrent commit");
+    assert.equal(latest.subject, "Concurrent commit");
   });
 
-  it("removes its commands when deactivated", async () => {
+  it("removes its commands when deactivated", async (t) => {
     await lumine.packages.deactivatePackage("git-command");
-    spyOn(controller, "perform");
+    t.mock.method(controller, "perform", () => {});
 
     lumine.commands.dispatch(lumine.workspace.getElement(), "git-command:status");
 
-    expect(controller.perform).not.toHaveBeenCalled();
+    assert.equal(controller.perform.mock.callCount(), 0);
   });
 });

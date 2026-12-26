@@ -1,4 +1,6 @@
-const { formatBlame, formatCommits, formatStatus, parseStashes } = require("../lib/formatters");
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { formatBlame, formatCommits, formatStatus, parseStashes } = require("../../lib/formatters");
 
 describe("Git output formatters", () => {
   const repository = {
@@ -31,14 +33,14 @@ describe("Git output formatters", () => {
       repository,
     );
 
-    expect(output).toContain("feature -> origin/feature (+2 -1)");
-    expect(output).toContain("A  new.txt");
-    expect(output).toContain(" M old.txt -> renamed.txt");
+    assert.ok(output.includes("feature -> origin/feature (+2 -1)"));
+    assert.ok(output.includes("A  new.txt"));
+    assert.ok(output.includes(" M old.txt -> renamed.txt"));
   });
 
   it("formats commit bodies and blame rows", () => {
     const date = new Date("2026-01-02T03:04:05Z");
-    expect(
+    assert.ok(
       formatCommits([
         {
           sha: "0123456789abcdef",
@@ -46,10 +48,10 @@ describe("Git output formatters", () => {
           subject: "Subject",
           body: "First line\nSecond line",
         },
-      ]),
-    ).toContain("0123456789  2026-01-02  Lumine");
+      ]).includes("0123456789  2026-01-02  Lumine"),
+    );
 
-    expect(
+    assert.ok(
       formatBlame({
         lines: [
           {
@@ -59,8 +61,8 @@ describe("Git output formatters", () => {
             summary: "Change a line",
           },
         ],
-      }),
-    ).toContain("    7  abcdef01  A User  Change a line");
+      }).includes("    7  abcdef01  A User  Change a line"),
+    );
   });
 
   it("reports a clean tree when the shared snapshot contains only ignored entries", () => {
@@ -73,19 +75,17 @@ describe("Git output formatters", () => {
       repository,
     );
 
-    expect(output).toContain("Working tree clean.");
-    expect(output).not.toContain("node_modules");
+    assert.ok(output.includes("Working tree clean."));
+    assert.ok(!output.includes("node_modules"));
   });
 
   it("parses machine-formatted stash rows", () => {
     const stashes = parseStashes("stash@{0}\0two minutes ago\0On main: work\n");
-    expect(stashes.length).toBe(1);
-    expect(stashes[0]).toEqual(
-      jasmine.objectContaining({
-        reference: "stash@{0}",
-        relativeDate: "two minutes ago",
-        subject: "On main: work",
-      }),
-    );
+    assert.equal(stashes.length, 1);
+    assert.partialDeepStrictEqual(stashes[0], {
+      reference: "stash@{0}",
+      relativeDate: "two minutes ago",
+      subject: "On main: work",
+    });
   });
 });

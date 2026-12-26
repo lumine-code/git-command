@@ -1,13 +1,15 @@
-const Controller = require("../lib/controller");
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const Controller = require("../../lib/controller");
 
 describe("Git diff display", () => {
-  it("renders staged index and unstaged patches through the typed diff API", async () => {
+  it("renders staged index and unstaged patches through the typed diff API", async (t) => {
     const controller = Object.create(Controller.prototype);
-    controller.runRaw = jasmine.createSpy("runRaw");
+    controller.runRaw = t.mock.fn();
     const repository = {
       ensureStatusSnapshot: () =>
         Promise.resolve({ head: { unborn: false, oid: "a".repeat(64) }, files: [] }),
-      getDiff: jasmine.createSpy("getDiff").and.callFake(({ to }) =>
+      getDiff: t.mock.fn(({ to }) =>
         Promise.resolve({
           schemaVersion: 1,
           files: [],
@@ -18,38 +20,40 @@ describe("Git diff display", () => {
 
     const text = await controller.diffText(repository, ["example.txt"]);
 
-    expect(repository.getDiff.calls.argsFor(0)[0]).toEqual({
+    assert.deepEqual(repository.getDiff.mock.calls[0].arguments[0], {
       from: { type: "commit", revision: "HEAD" },
       to: { type: "index" },
       paths: ["example.txt"],
       format: "both",
     });
-    expect(repository.getDiff.calls.argsFor(1)[0]).toEqual({
+    assert.deepEqual(repository.getDiff.mock.calls[1].arguments[0], {
       paths: ["example.txt"],
       format: "both",
     });
-    expect(controller.runRaw).not.toHaveBeenCalled();
-    expect(text).toContain("+staged-index");
-    expect(text).toContain("+worktree");
+    assert.equal(controller.runRaw.mock.callCount(), 0);
+    assert.ok(text.includes("+staged-index"));
+    assert.ok(text.includes("+worktree"));
   });
 
-  it("uses an algorithm-neutral empty endpoint for an unborn index", async () => {
+  it("uses an algorithm-neutral empty endpoint for an unborn index", async (t) => {
     const controller = Object.create(Controller.prototype);
     const repository = {
       ensureStatusSnapshot: () => Promise.resolve({ head: { unborn: true }, files: [] }),
-      getDiff: jasmine
-        .createSpy("getDiff")
-        .and.returnValue(Promise.resolve({ schemaVersion: 1, files: [], rawPatch: "" })),
+      getDiff: t.mock.fn(
+        ((value) => () => {
+          return value;
+        })(Promise.resolve({ schemaVersion: 1, files: [], rawPatch: "" })),
+      ),
     };
 
     await controller.diffText(repository);
 
-    expect(repository.getDiff.calls.argsFor(0)[0].from).toEqual({ type: "empty" });
+    assert.deepEqual(repository.getDiff.mock.calls[0].arguments[0].from, { type: "empty" });
   });
 
-  it("prepares tracked sections without opening untracked files", async () => {
+  it("prepares tracked sections without opening untracked files", async (t) => {
     const controller = Object.create(Controller.prototype);
-    const open = spyOn(require("fs/promises"), "open");
+    const open = t.mock.method(require("fs/promises"), "open", () => {});
     const repository = {
       ensureStatusSnapshot: async () => ({
         head: { unborn: false },
@@ -63,9 +67,12 @@ describe("Git diff display", () => {
     };
 
     const { sections } = await controller.diffData(repository);
-    expect(sections.map(({ id }) => id)).toEqual(["staged", "unstaged", "untracked"]);
-    expect(sections[0].rawPatch).toBe("+tracked diff");
-    expect(typeof sections[2].loadText).toBe("function");
-    expect(open).not.toHaveBeenCalled();
+    assert.deepEqual(
+      sections.map(({ id }) => id),
+      ["staged", "unstaged", "untracked"],
+    );
+    assert.equal(sections[0].rawPatch, "+tracked diff");
+    assert.equal(typeof sections[2].loadText, "function");
+    assert.equal(open.mock.callCount(), 0);
   });
 });

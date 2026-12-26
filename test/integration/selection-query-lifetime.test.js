@@ -1,11 +1,12 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path");
-/* global conditionPromise */
 describe("Git selection metadata request ownership", () => {
   let directory, root, repository, controller, gates;
   beforeEach(async () => {
-    jasmine.useRealClock();
     root = fs.realpathSync.native(os.tmpdir());
     directory = fs.realpathSync.native(fs.mkdtempSync(path.join(root, "git-selection-owned-")));
     repository = await lumine.repositories.initialize(directory, { initialBranch: "main" });
@@ -18,7 +19,7 @@ describe("Git selection metadata request ownership", () => {
     ]);
     await lumine.workspace.open();
     lumine.repositories.setActiveRepository(repository, { pin: true });
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     controller = (
       await lumine.packages.activatePackage("git-command")
     ).mainModule.ensureController();
@@ -43,7 +44,7 @@ describe("Git selection metadata request ownership", () => {
       retryDelay: 50,
     });
   });
-  function holdFirstRefs() {
+  function holdFirstRefs(t) {
     const original = repository.ensureRefsSnapshot.bind(repository);
     let resolve, reject;
     const promise = new Promise((done, fail) => {
@@ -52,45 +53,63 @@ describe("Git selection metadata request ownership", () => {
     });
     const gate = { promise, resolve, reject };
     gates.push(gate);
-    const requested = spyOn(repository, "ensureRefsSnapshot").and.callFake(() =>
-      requested.calls.count() === 1 ? promise : original(),
+    let requestCount = 0;
+    const requested = t.mock.method(repository, "ensureRefsSnapshot", () =>
+      ++requestCount === 1 ? promise : original(),
     );
     return { gate, requested };
   }
-  it("keeps a newer remote picker when an older branch query completes", async () => {
-    const { gate, requested } = holdFirstRefs();
+  it("keeps a newer remote picker when an older branch query completes", async (t) => {
+    const { gate, requested } = holdFirstRefs(t);
     gate.task = controller.perform("checkout");
-    await conditionPromise(() => requested.calls.count() === 1);
+    await conditionPromise(() => requested.mock.callCount() === 1);
     await controller.perform("fetch");
     controller.modals.selectList.setQuery("preserve current input");
-    expect(controller.modals.selectList.getItems().map((item) => item.remote)).toEqual(["current"]);
+    assert.deepEqual(
+      controller.modals.selectList.getItems().map((item) => item.remote),
+      ["current"],
+    );
     gate.resolve({ branches: [{ name: "obsolete", isHead: false }], remotes: [] });
     await gate.task;
-    expect(controller.modals.selectList.getItems().map((item) => item.remote)).toEqual(["current"]);
-    expect(controller.modals.selectList.getQuery()).toBe("preserve current input");
-    expect(controller.modals.selectListHost.isVisible()).toBe(true);
+    assert.deepEqual(
+      controller.modals.selectList.getItems().map((item) => item.remote),
+      ["current"],
+    );
+    assert.equal(controller.modals.selectList.getQuery(), "preserve current input");
+    assert.equal(controller.modals.selectListHost.isVisible(), true);
   });
-  it("does not report a superseded branch query failure into the current flow", async () => {
-    const { gate, requested } = holdFirstRefs();
+  it("does not report a superseded branch query failure into the current flow", async (t) => {
+    const { gate, requested } = holdFirstRefs(t);
     gate.task = controller.perform("checkout");
-    await conditionPromise(() => requested.calls.count() === 1);
+    await conditionPromise(() => requested.mock.callCount() === 1);
     await controller.perform("fetch");
-    const error = spyOn(lumine.notifications, "addError");
+    const error = t.mock.method(lumine.notifications, "addError", () => {});
     gate.reject(new Error("obsolete metadata"));
     await gate.task;
-    expect(error).not.toHaveBeenCalled();
-    expect(controller.modals.selectList.getItems().map((item) => item.remote)).toEqual(["current"]);
+    assert.equal(error.mock.callCount(), 0);
+    assert.deepEqual(
+      controller.modals.selectList.getItems().map((item) => item.remote),
+      ["current"],
+    );
   });
-  it("preserves a current metadata failure", async () => {
-    const { gate, requested } = holdFirstRefs();
+  it("preserves a current metadata failure", async (t) => {
+    const { gate, requested } = holdFirstRefs(t);
     gate.task = controller.perform("checkout");
-    await conditionPromise(() => requested.calls.count() === 1);
-    const error = spyOn(lumine.notifications, "addError");
+    await conditionPromise(() => requested.mock.callCount() === 1);
+    const error = t.mock.method(lumine.notifications, "addError", () => {});
     gate.reject(new Error("current metadata"));
     await gate.task;
-    expect(error).toHaveBeenCalledWith("Git checkout failed", {
-      detail: "current metadata",
-      dismissable: true,
-    });
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        error.mock.calls,
+        [
+          "Git checkout failed",
+          {
+            detail: "current metadata",
+            dismissable: true,
+          },
+        ],
+      ),
+    );
   });
 });

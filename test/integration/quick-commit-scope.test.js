@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
@@ -5,10 +7,17 @@ const os = require("node:os");
 describe("Quick commit current-file scope", () => {
   let root, scratch, repository, editor, controller, pack;
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.returnValue(Promise.resolve());
-    spyOn(lumine.application, "openWindow").and.returnValue(Promise.resolve());
+      t.mock.method(
+        lumine.shell,
+        method,
+        ((value) => () => {
+          return value;
+        })(Promise.resolve()),
+      );
+    const openWindowResult = Promise.resolve();
+    t.mock.method(lumine.application, "openWindow", () => openWindowResult);
     lumine.config.set("git.protectCommits", false);
     root = await fs.realpath(os.tmpdir());
     scratch = await fs.realpath(await fs.mkdtemp(path.join(root, "git-quick-scope-")));
@@ -30,7 +39,7 @@ describe("Quick commit current-file scope", () => {
     await fs.writeFile(path.join(scratch, "other.txt"), "other staged change\n");
     await operations.stageFiles(["other.txt"]);
     editor = await lumine.workspace.open(path.join(scratch, "active.txt"));
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     lumine.repositories.setActiveRepository(repository, { pin: true });
     await lumine.packages.activatePackage("git-panel");
     await lumine.packages.activatePackage("git-command");
@@ -69,20 +78,21 @@ describe("Quick commit current-file scope", () => {
 
   async function confirm(command) {
     await lumine.commands.dispatch(editor.getElement(), command);
-    expect(controller.modals.inputDialogHost.isVisible()).toBe(true);
+    assert.equal(controller.modals.inputDialogHost.isVisible(), true);
     await controller.modals.inputDialog.setQuery("Owned selected change");
     await lumine.commands.dispatch(controller.modals.inputDialog.getElement(), "core:confirm");
-    expect((await repository.getCommit("HEAD")).subject).toBe("Owned selected change");
+    assert.equal((await repository.getCommit("HEAD")).subject, "Owned selected change");
   }
 
   async function expectOnlyCurrentCommitted(file, contents) {
-    expect((await git(["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"])).trim()).toBe(
+    assert.equal(
+      (await git(["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"])).trim(),
       file,
     );
-    expect(await git(["show", `HEAD:${file}`])).toBe(contents);
-    expect(await git(["show", "HEAD:other.txt"])).toBe("other baseline\n");
-    expect((await git(["diff", "--cached", "--name-only"])).trim()).toBe("other.txt");
-    expect(await git(["show", ":other.txt"])).toBe("other staged change\n");
+    assert.equal(await git(["show", `HEAD:${file}`]), contents);
+    assert.equal(await git(["show", "HEAD:other.txt"]), "other baseline\n");
+    assert.equal((await git(["diff", "--cached", "--name-only"])).trim(), "other.txt");
+    assert.equal(await git(["show", ":other.txt"]), "other staged change\n");
   }
 
   it("refreshes the commit preview without reopening the prompt or losing the draft", async () => {
@@ -96,11 +106,11 @@ describe("Quick commit current-file scope", () => {
       const algorithm = previous === "minimal" ? "patience" : "minimal";
       lumine.config.set(key, algorithm);
       await diffReport.ready;
-      expect(controller.modals.diffReport).toBe(diffReport);
-      expect(diffReport.data).not.toBe(initial);
-      expect(diffReport.data.algorithm).toBe(algorithm);
-      expect(inputDialog.getQuery()).toBe("Keep this draft");
-      expect(controller.modals.inputDialogHost.isVisible()).toBeTrue();
+      assert.equal(controller.modals.diffReport, diffReport);
+      assert.notEqual(diffReport.data, initial);
+      assert.equal(diffReport.data.algorithm, algorithm);
+      assert.equal(inputDialog.getQuery(), "Keep this draft");
+      assert.equal(controller.modals.inputDialogHost.isVisible(), true);
     } finally {
       controller.modals.clearPreview();
       lumine.config.set(key, previous);
@@ -128,11 +138,12 @@ describe("Quick commit current-file scope", () => {
     await editor.save();
     await repository.getOperations().stageFiles(["active.txt"]);
     await confirm("git-command:commit");
-    expect(
+    assert.deepEqual(
       (await git(["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"])).trim().split("\n"),
-    ).toEqual(["active.txt", "other.txt"]);
-    expect(await git(["show", "HEAD:other.txt"])).toBe("other staged change\n");
-    expect((await git(["diff", "--cached", "--name-only"])).trim()).toBe("");
+      ["active.txt", "other.txt"],
+    );
+    assert.equal(await git(["show", "HEAD:other.txt"]), "other staged change\n");
+    assert.equal((await git(["diff", "--cached", "--name-only"])).trim(), "");
   });
 
   it("treats the current filename as a literal path rather than a Git pathspec", async () => {
@@ -143,15 +154,16 @@ describe("Quick commit current-file scope", () => {
     editor.setText("bracket selected change\n");
     await editor.save();
     await confirm("git-command:quick-commit-current-file");
-    expect((await git(["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"])).trim()).toBe(
+    assert.equal(
+      (await git(["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"])).trim(),
       "[a].txt",
     );
-    expect(await git(["show", "HEAD:[a].txt"])).toBe("bracket selected change\n");
-    expect(await git(["show", "HEAD:a.txt"])).toBe("a baseline\n");
-    expect((await git(["diff", "--cached", "--name-only"])).trim().split("\n")).toEqual([
+    assert.equal(await git(["show", "HEAD:[a].txt"]), "bracket selected change\n");
+    assert.equal(await git(["show", "HEAD:a.txt"]), "a baseline\n");
+    assert.deepEqual((await git(["diff", "--cached", "--name-only"])).trim().split("\n"), [
       "a.txt",
       "other.txt",
     ]);
-    expect(await git(["show", ":a.txt"])).toBe("a staged change\n");
+    assert.equal(await git(["show", ":a.txt"]), "a staged change\n");
   });
 });

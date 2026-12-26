@@ -1,7 +1,9 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-/* global conditionPromise */
 
 describe("Git command modal completion ownership", () => {
   let directory, temporaryRoot, repository, operations, controller;
@@ -16,7 +18,6 @@ describe("Git command modal completion ownership", () => {
   };
 
   beforeEach(async () => {
-    jasmine.useRealClock();
     temporaryRoot = fs.realpathSync.native(os.tmpdir());
     directory = fs.realpathSync.native(
       fs.mkdtempSync(path.join(temporaryRoot, "git-modal-owned-")),
@@ -30,7 +31,7 @@ describe("Git command modal completion ownership", () => {
     await operations.commit("Initial commit");
     await lumine.workspace.open(path.join(directory, "initial.txt"));
     lumine.repositories.setActiveRepository(repository, { pin: true });
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     const main = (await lumine.packages.activatePackage("git-command")).mainModule;
     controller = main.ensureController();
   });
@@ -60,10 +61,10 @@ describe("Git command modal completion ownership", () => {
     return lumine.commands.dispatch(lumine.workspace.getElement(), `git-command:${action}`);
   }
 
-  it("preserves a newer input prompt when an already-confirmed real Git operation completes", async () => {
+  it("preserves a newer input prompt when an already-confirmed real Git operation completes", async (t) => {
     const gate = deferred();
     const checkout = operations.checkout.bind(operations);
-    const started = spyOn(operations, "checkout").and.callFake(async (...args) => {
+    const started = t.mock.method(operations, "checkout", async (...args) => {
       await gate.promise;
       return checkout(...args);
     });
@@ -73,43 +74,44 @@ describe("Git command modal completion ownership", () => {
       controller.modals.inputDialog.getElement(),
       "git-command:confirm-input",
     );
-    await conditionPromise(() => started.calls.count() === 1);
+    await conditionPromise(() => started.mock.callCount() === 1);
     await dispatch("new-branch");
     controller.modals.inputDialog.setQuery("new prompt text");
-    const success = spyOn(lumine.notifications, "addSuccess");
+    const success = t.mock.method(lumine.notifications, "addSuccess", () => {});
     gate.resolve();
     await pending;
 
-    expect((await repository.ensureRefsSnapshot()).head.name).toBe("first-owned");
-    expect(controller.modals.inputDialogHost.isVisible()).toBe(true);
-    expect(controller.modals.inputDialog.getQuery()).toBe("new prompt text");
-    expect(success).not.toHaveBeenCalled();
+    assert.equal((await repository.ensureRefsSnapshot()).head.name, "first-owned");
+    assert.equal(controller.modals.inputDialogHost.isVisible(), true);
+    assert.equal(controller.modals.inputDialog.getQuery(), "new prompt text");
+    assert.equal(success.mock.callCount(), 0);
   });
 
-  it("does not publish an old confirmation failure into a newer input and loading state", async () => {
+  it("does not publish an old confirmation failure into a newer input and loading state", async (t) => {
     const gate = deferred();
-    const checkout = spyOn(operations, "checkout").and.returnValue(gate.promise);
+    const checkoutResult = gate.promise;
+    const checkout = t.mock.method(operations, "checkout", () => checkoutResult);
     await dispatch("new-branch");
     const pending = controller.modals.confirmInput("old failed branch");
-    await conditionPromise(() => checkout.calls.count() === 1);
+    await conditionPromise(() => checkout.mock.callCount() === 1);
     await dispatch("new-branch");
     controller.modals.inputDialog.setQuery("new text survives");
     await controller.modals.inputDialog.setLoadingState({ message: "new loading" });
     gate.reject(new Error("old checkout failed"));
     await pending;
 
-    expect(controller.modals.inputDialogHost.isVisible()).toBe(true);
-    expect(controller.modals.inputDialog.getQuery()).toBe("new text survives");
-    expect(controller.modals.inputDialog.getStatus()).toBeNull();
-    expect(controller.modals.inputDialog.getLoadingState().message).toBe("new loading");
+    assert.equal(controller.modals.inputDialogHost.isVisible(), true);
+    assert.equal(controller.modals.inputDialog.getQuery(), "new text survives");
+    assert.equal(controller.modals.inputDialog.getStatus(), null);
+    assert.equal(controller.modals.inputDialog.getLoadingState().message, "new loading");
   });
 
-  it("keeps a newer branch list when an older confirmed checkout completes", async () => {
+  it("keeps a newer branch list when an older confirmed checkout completes", async (t) => {
     await operations.checkout("other", { createNew: true });
     await operations.checkout("main");
     const gate = deferred();
     const checkout = operations.checkout.bind(operations);
-    const started = spyOn(operations, "checkout").and.callFake(async (...args) => {
+    const started = t.mock.method(operations, "checkout", async (...args) => {
       await gate.promise;
       return checkout(...args);
     });
@@ -118,27 +120,28 @@ describe("Git command modal completion ownership", () => {
       .getItems()
       .find((item) => item.branch === "other");
     const pending = controller.modals.confirmSelection(selected);
-    await conditionPromise(() => started.calls.count() === 1);
+    await conditionPromise(() => started.mock.callCount() === 1);
     await dispatch("checkout");
     controller.modals.selectList.setQuery("new list query");
-    const success = spyOn(lumine.notifications, "addSuccess");
+    const success = t.mock.method(lumine.notifications, "addSuccess", () => {});
     gate.resolve();
     await pending;
 
-    expect((await repository.ensureRefsSnapshot()).head.name).toBe("other");
-    expect(controller.modals.selectListHost.isVisible()).toBe(true);
-    expect(controller.modals.selectList.getQuery()).toBe("new list query");
-    expect(success).not.toHaveBeenCalled();
+    assert.equal((await repository.ensureRefsSnapshot()).head.name, "other");
+    assert.equal(controller.modals.selectListHost.isVisible(), true);
+    assert.equal(controller.modals.selectList.getQuery(), "new list query");
+    assert.equal(success.mock.callCount(), 0);
   });
 
-  it("preserves a current checkout error and keeps the prompt open", async () => {
+  it("preserves a current checkout error and keeps the prompt open", async (t) => {
     const error = new Error("current checkout failed");
-    spyOn(operations, "checkout").and.rejectWith(error);
+    const checkoutFailure = error;
+    t.mock.method(operations, "checkout", () => Promise.reject(checkoutFailure));
     await dispatch("new-branch");
     await controller.modals.confirmInput("new branch");
 
-    expect(controller.modals.inputDialogHost.isVisible()).toBe(true);
-    expect(controller.modals.inputDialog.getStatus().message).toBe("current checkout failed");
+    assert.equal(controller.modals.inputDialogHost.isVisible(), true);
+    assert.equal(controller.modals.inputDialog.getStatus().message, "current checkout failed");
   });
 
   it("refreshes available branches after each kept-open checkout without clearing the query", async () => {
@@ -152,138 +155,145 @@ describe("Git command modal completion ownership", () => {
     for (const branch of ["main-other", "main"]) {
       await list.selectItemById(`branch:${branch}`);
       await list.confirmSelection();
-      expect((await repository.ensureRefsSnapshot()).head.name).toBe(branch);
-      expect(controller.modals.selectListHost.isVisible()).toBe(true);
-      expect(list.getQuery()).toBe("main");
-      expect(list.getItems().map((item) => item.branch)).toEqual([
-        branch === "main" ? "main-other" : "main",
-      ]);
-      expect(list.getSelectedItem().branch).toBe(branch === "main" ? "main-other" : "main");
+      assert.equal((await repository.ensureRefsSnapshot()).head.name, branch);
+      assert.equal(controller.modals.selectListHost.isVisible(), true);
+      assert.equal(list.getQuery(), "main");
+      assert.deepEqual(
+        list.getItems().map((item) => item.branch),
+        [branch === "main" ? "main-other" : "main"],
+      );
+      assert.equal(list.getSelectedItem().branch, branch === "main" ? "main-other" : "main");
     }
   });
 
-  it("does not publish an old commit failure through the dialog handed to its controller callback", async () => {
+  it("does not publish an old commit failure through the dialog handed to its controller callback", async (t) => {
     const gate = deferred();
-    const workflow = spyOn(operations, "runWorkflow").and.returnValue(gate.promise);
+    const runWorkflowResult = gate.promise;
+    const workflow = t.mock.method(operations, "runWorkflow", () => runWorkflowResult);
     await dispatch("commit");
     const pending = controller.modals.confirmInput("old commit");
-    await conditionPromise(() => workflow.calls.count() === 1);
+    await conditionPromise(() => workflow.mock.callCount() === 1);
     await dispatch("new-branch");
     controller.modals.inputDialog.setQuery("new branch prompt");
     await controller.modals.inputDialog.setLoadingState({ message: "new loading" });
     gate.reject(new Error("old commit failed"));
     await pending;
 
-    expect(controller.modals.inputDialogHost.isVisible()).toBe(true);
-    expect(controller.modals.inputDialog.getQuery()).toBe("new branch prompt");
-    expect(controller.modals.inputDialog.getStatus()).toBeNull();
-    expect(controller.modals.inputDialog.getLoadingState().message).toBe("new loading");
+    assert.equal(controller.modals.inputDialogHost.isVisible(), true);
+    assert.equal(controller.modals.inputDialog.getQuery(), "new branch prompt");
+    assert.equal(controller.modals.inputDialog.getStatus(), null);
+    assert.equal(controller.modals.inputDialog.getLoadingState().message, "new loading");
   });
 
-  it("does not open output for an obsolete confirmed custom command", async () => {
+  it("does not open output for an obsolete confirmed custom command", async (t) => {
     const gate = deferred();
     const execute = operations.executeGit.bind(operations);
-    const started = spyOn(operations, "executeGit").and.callFake(async (...args) => {
+    const started = t.mock.method(operations, "executeGit", async (...args) => {
       await gate.promise;
       return execute(...args);
     });
     await dispatch("run");
-    expect(controller.modals.inputDialog.getPlaceholderText()).toBe("Example: status --short");
+    assert.equal(controller.modals.inputDialog.getPlaceholderText(), "Example: status --short");
     const pending = controller.modals.confirmInput("status --short");
-    await conditionPromise(() => started.calls.count() === 1);
+    await conditionPromise(() => started.mock.callCount() === 1);
     await dispatch("new-branch");
-    expect(controller.modals.inputDialog.getPlaceholderText()).toBe("");
+    assert.equal(controller.modals.inputDialog.getPlaceholderText(), "");
     controller.modals.inputDialog.setQuery("preserved new prompt");
-    const output = spyOn(controller, "showOutput").and.callThrough();
+    const output = t.mock.method(controller, "showOutput");
     gate.resolve();
     await pending;
 
-    expect(output).not.toHaveBeenCalled();
-    expect(controller.modals.inputDialogHost.isVisible()).toBe(true);
-    expect(controller.modals.inputDialog.getQuery()).toBe("preserved new prompt");
+    assert.equal(output.mock.callCount(), 0);
+    assert.equal(controller.modals.inputDialogHost.isVisible(), true);
+    assert.equal(controller.modals.inputDialog.getQuery(), "preserved new prompt");
   });
 
-  it("keeps a replacement package generation after an already-confirmed checkout completes", async () => {
+  it("keeps a replacement package generation after an already-confirmed checkout completes", async (t) => {
     const gate = deferred();
     const checkout = operations.checkout.bind(operations);
-    const started = spyOn(operations, "checkout").and.callFake(async (...args) => {
+    const started = t.mock.method(operations, "checkout", async (...args) => {
       await gate.promise;
       return checkout(...args);
     });
     await dispatch("new-branch");
     const pending = controller.modals.confirmInput("retired-owner");
-    await conditionPromise(() => started.calls.count() === 1);
+    await conditionPromise(() => started.mock.callCount() === 1);
     await lumine.packages.deactivatePackage("git-command");
     const main = (await lumine.packages.activatePackage("git-command")).mainModule;
     const replacement = main.ensureController();
     await dispatch("new-branch");
     replacement.modals.inputDialog.setQuery("replacement text");
-    const success = spyOn(lumine.notifications, "addSuccess");
+    const success = t.mock.method(lumine.notifications, "addSuccess", () => {});
     gate.resolve();
     await pending;
 
-    expect((await repository.ensureRefsSnapshot()).head.name).toBe("retired-owner");
-    expect(replacement.modals.inputDialogHost.isVisible()).toBe(true);
-    expect(replacement.modals.inputDialog.getQuery()).toBe("replacement text");
-    expect(success).not.toHaveBeenCalled();
+    assert.equal((await repository.ensureRefsSnapshot()).head.name, "retired-owner");
+    assert.equal(replacement.modals.inputDialogHost.isVisible(), true);
+    assert.equal(replacement.modals.inputDialog.getQuery(), "replacement text");
+    assert.equal(success.mock.callCount(), 0);
   });
 
-  it("can return to the stash list from a nested action and confirm that stash normally", async () => {
+  it("can return to the stash list from a nested action and confirm that stash normally", async (t) => {
     fs.writeFileSync(path.join(directory, "initial.txt"), "stash me\n");
     await operations.stashPush({ message: "nested stash" });
     await dispatch("manage-stashes");
     const stash = controller.modals.selectList.getItems()[0];
     await controller.modals.confirmSelection(stash);
-    expect(controller.modals.secondarySelectListHost.isVisible()).toBe(true);
+    assert.equal(controller.modals.secondarySelectListHost.isVisible(), true);
     await lumine.commands.dispatch(lumine.workspace.getElement(), "modal:go-back");
-    expect(controller.modals.selectListHost.isVisible()).toBe(true);
+    assert.equal(controller.modals.selectListHost.isVisible(), true);
     await controller.modals.confirmSelection(stash);
     const action = controller.modals.secondarySelectList
       .getItems()
       .find((item) => item.action === "stashDrop");
-    const success = spyOn(lumine.notifications, "addSuccess");
+    const success = t.mock.method(lumine.notifications, "addSuccess", () => {});
     await controller.modals.confirmSecondarySelection(action);
 
-    expect((await operations.executeGit(["stash", "list"], { readOnly: true })).stdout).toBe("");
-    expect(controller.modals.secondarySelectListHost.isVisible()).toBe(false);
-    expect(success).toHaveBeenCalledWith(`Dropped ${stash.reference}`);
+    assert.equal((await operations.executeGit(["stash", "list"], { readOnly: true })).stdout, "");
+    assert.equal(controller.modals.secondarySelectListHost.isVisible(), false);
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        success.mock.calls,
+        [`Dropped ${stash.reference}`],
+      ),
+    );
   });
 
   for (const operation of ["stashPop", "stashDrop"]) {
-    it(`completes ${operation} before a renumbered stash can be consumed again`, async () => {
+    it(`completes ${operation} before a renumbered stash can be consumed again`, async (t) => {
       for (const message of ["older stash", "newer stash"]) {
         fs.writeFileSync(path.join(directory, "initial.txt"), `${message}\n`);
         await operations.stashPush({ message });
       }
-      const performed = spyOn(operations, operation).and.callThrough();
+      const performed = t.mock.method(operations, operation);
       await dispatch("manage-stashes");
-      expect(controller.modals.selectList.supportsKeepOpen()).toBe(false);
+      assert.equal(controller.modals.selectList.supportsKeepOpen(), false);
       await controller.modals.selectList.confirmSelection();
       const list = controller.modals.secondarySelectList;
-      expect(list.supportsKeepOpen()).toBe(false);
-      expect(() => list.setKeepOpen(true)).toThrow();
+      assert.equal(list.supportsKeepOpen(), false);
+      assert.throws(() => list.setKeepOpen(true));
       await list.selectItemById(`action:${operation}`);
       const action = list.getSelectedItem();
       await list.confirmSelection();
-      expect(controller.modals.secondarySelectListHost.isVisible()).toBe(false);
-      expect(controller.modals.pendingSecondarySelection).toBeNull();
+      assert.equal(controller.modals.secondarySelectListHost.isVisible(), false);
+      assert.equal(controller.modals.pendingSecondarySelection, null);
 
       await controller.modals.confirmSecondarySelection(action);
-      expect(performed).toHaveBeenCalledTimes(1);
+      assert.equal(performed.mock.callCount(), 1);
       const remaining = await operations.executeGit(["stash", "list", "--format=%s"], {
         readOnly: true,
       });
-      expect(remaining.stdout).toContain("older stash");
-      expect(remaining.stdout).not.toContain("newer stash");
+      assert.ok(remaining.stdout.includes("older stash"));
+      assert.ok(!remaining.stdout.includes("newer stash"));
     });
   }
 
-  it("keeps a newer nested stash step after an older confirmed drop finishes", async () => {
+  it("keeps a newer nested stash step after an older confirmed drop finishes", async (t) => {
     fs.writeFileSync(path.join(directory, "initial.txt"), "stash me\n");
     await operations.stashPush({ message: "nested stash" });
     const gate = deferred();
     const drop = operations.stashDrop.bind(operations);
-    const started = spyOn(operations, "stashDrop").and.callFake(async (...args) => {
+    const started = t.mock.method(operations, "stashDrop", async (...args) => {
       await gate.promise;
       return drop(...args);
     });
@@ -294,17 +304,17 @@ describe("Git command modal completion ownership", () => {
       .getItems()
       .find((item) => item.action === "stashDrop");
     const pending = controller.modals.confirmSecondarySelection(action);
-    await conditionPromise(() => started.calls.count() === 1);
+    await conditionPromise(() => started.mock.callCount() === 1);
     await dispatch("manage-stashes");
     await controller.modals.confirmSelection(controller.modals.selectList.getItems()[0]);
     controller.modals.secondarySelectList.setQuery("new nested query");
-    const success = spyOn(lumine.notifications, "addSuccess");
+    const success = t.mock.method(lumine.notifications, "addSuccess", () => {});
     gate.resolve();
     await pending;
 
-    expect((await operations.executeGit(["stash", "list"], { readOnly: true })).stdout).toBe("");
-    expect(controller.modals.secondarySelectListHost.isVisible()).toBe(true);
-    expect(controller.modals.secondarySelectList.getQuery()).toBe("new nested query");
-    expect(success).not.toHaveBeenCalled();
+    assert.equal((await operations.executeGit(["stash", "list"], { readOnly: true })).stdout, "");
+    assert.equal(controller.modals.secondarySelectListHost.isVisible(), true);
+    assert.equal(controller.modals.secondarySelectList.getQuery(), "new nested query");
+    assert.equal(success.mock.callCount(), 0);
   });
 });

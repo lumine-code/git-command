@@ -1,5 +1,14 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+
+function isCloseTo(actual, expected, precision = 2) {
+  if (actual === null || expected === null) throw new TypeError("Expected numbers");
+  if (Math.abs(expected) === Infinity) return actual === expected;
+  const scale = 10 ** (precision + 1);
+  return Math.round(Math.abs(expected - actual) * scale) <= (10 ** -precision / 2) * scale;
+}
 const path = require("path");
-const { OutputView } = require("../lib/output-view");
+const { OutputView } = require("../../lib/output-view");
 
 describe("Git command output layout", () => {
   let container, view, styles;
@@ -16,7 +25,7 @@ describe("Git command output layout", () => {
 
   beforeEach(() => {
     styles = [
-      lumine.themes.requireStylesheet(path.join(__dirname, "..", "styles", "main.css")),
+      lumine.themes.requireStylesheet(path.join(__dirname, "../..", "styles", "main.css")),
       lumine.themes.requireStylesheet(
         path.join(
           lumine.themes.resourcePath,
@@ -30,7 +39,7 @@ describe("Git command output layout", () => {
     ];
     container = document.createElement("div");
     container.style.cssText = "width:1000px;height:600px";
-    jasmine.attachToDOM(container);
+    globalThis.attachToDOM(container);
   });
 
   afterEach(() => {
@@ -42,9 +51,9 @@ describe("Git command output layout", () => {
   function expectDiffFillsContent() {
     const output = view.element.getBoundingClientRect();
     const report = view.diffReport.element.getBoundingClientRect();
-    expect(report.top).toBeCloseTo(output.top, 0);
-    expect(report.height).toBeCloseTo(output.height, 0);
-    expect(view.element.querySelector(":scope > header")).toBeNull();
+    assert.ok(isCloseTo(report.top, output.top, 0));
+    assert.ok(isCloseTo(report.height, output.height, 0));
+    assert.equal(view.element.querySelector(":scope > header"), null);
   }
 
   it("gives the diff the entire output area with the editor's block-code styles", () => {
@@ -57,11 +66,11 @@ describe("Git command output layout", () => {
     view = new OutputView(props);
     container.append(view.element);
     await view.update({ title: "Git Status", content: "example.txt" });
-    expect(view.diffReport).toBeNull();
+    assert.equal(view.diffReport, null);
     const text = view.element.querySelector("pre");
-    expect(view.element.querySelector(":scope > header").textContent).toContain("Git Status");
-    expect(text.textContent).toBe("example.txt");
-    expect(text.getBoundingClientRect().height).toBeGreaterThan(500);
+    assert.ok(view.element.querySelector(":scope > header").textContent.includes("Git Status"));
+    assert.equal(text.textContent, "example.txt");
+    assert.ok(text.getBoundingClientRect().height > 500);
     await view.update(props);
     expectDiffFillsContent();
   });

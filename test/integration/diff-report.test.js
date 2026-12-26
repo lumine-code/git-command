@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Git command visual diff snapshots", () => {
   let DiffReport;
   let report;
@@ -6,8 +8,8 @@ describe("Git command visual diff snapshots", () => {
   let views;
   let data;
 
-  beforeEach(() => {
-    DiffReport = require("../lib/diff-report");
+  beforeEach((t) => {
+    DiffReport = require("../../lib/diff-report");
     patches = [];
     views = [];
     data = {
@@ -20,8 +22,8 @@ describe("Git command visual diff snapshots", () => {
     bridge = {
       filterDiff: (rawPatch) => ({ filtered: rawPatch, removed: [] }),
       parseDiff: (rawPatch) => [{ rawPatch }],
-      buildPatch: jasmine.createSpy("buildPatch").and.callFake((snapshot) => {
-        const patch = { rawPatch: snapshot.rawPatch, dispose: jasmine.createSpy("dispose patch") };
+      buildPatch: t.mock.fn((snapshot) => {
+        const patch = { rawPatch: snapshot.rawPatch, dispose: t.mock.fn() };
         patches.push(patch);
         return patch;
       }),
@@ -31,7 +33,7 @@ describe("Git command visual diff snapshots", () => {
           this.diffView = props.initialDiffView;
           this.element = document.createElement("div");
           this.element.className = "git-panel-ChangesView";
-          this.destroy = jasmine.createSpy("destroy view");
+          this.destroy = t.mock.fn();
           views.push(this);
           props.refPatchController.setter(this);
           this.update(props);
@@ -77,89 +79,93 @@ describe("Git command visual diff snapshots", () => {
       await Promise.resolve();
       lumine.config.set(key, "patience");
       await Promise.resolve();
-      expect(pending[0].signal.aborted).toBeTrue();
+      assert.equal(pending[0].signal.aborted, true);
       const latest = { ...data, algorithm: "patience" };
       pending[1].resolve(latest);
       await report.ready;
       pending[0].resolve({ ...data, algorithm: "myers" });
       await Promise.resolve();
-      expect(report.data).toBe(latest);
-      expect(report.selected).toBe("unstaged");
-      expect(report.view.getDiffView()).toBe("side-by-side");
+      assert.equal(report.data, latest);
+      assert.equal(report.selected, "unstaged");
+      assert.equal(report.view.getDiffView(), "side-by-side");
       lumine.config.set(key, "histogram");
       await Promise.resolve();
       report.destroy();
-      expect(pending[2].signal.aborted).toBeTrue();
+      assert.equal(pending[2].signal.aborted, true);
       pending[2].resolve(data);
       await report.ready;
-      expect(report.data).toBeNull();
+      assert.equal(report.data, null);
     } finally {
       lumine.config.set(key, previous);
     }
   });
 
-  it("loads previews only on selection and cancels those that lose their view", async () => {
+  it("loads previews only on selection and cancels those that lose their view", async (t) => {
     const requests = [];
-    const loadText = jasmine.createSpy("load preview").and.callFake(({ signal }) => {
+    const loadText = t.mock.fn(({ signal }) => {
       const { promise, resolve } = Promise.withResolvers();
       requests.push({ signal, resolve });
       return promise;
     });
     data.sections.push({ id: "untracked", title: "Untracked Files", loadText });
     report = new DiffReport({ data, diffService: bridge, title: "Git Diff" });
-    expect(loadText).not.toHaveBeenCalled();
+    assert.equal(loadText.mock.callCount(), 0);
 
     const first = report.select("untracked");
     await Promise.resolve();
-    expect(loadText).toHaveBeenCalledTimes(1);
-    expect(report.body.textContent).toContain("Loading");
+    assert.equal(loadText.mock.callCount(), 1);
+    assert.ok(report.body.textContent.includes("Loading"));
     await report.select("staged");
-    expect(requests[0].signal.aborted).toBeTrue();
+    assert.equal(requests[0].signal.aborted, true);
     requests[0].resolve("obsolete");
     await first;
-    expect(report.body.textContent).toContain("+index");
-    expect(report.body.textContent).not.toContain("obsolete");
+    assert.ok(report.body.textContent.includes("+index"));
+    assert.ok(!report.body.textContent.includes("obsolete"));
 
     const second = report.select("untracked");
     await Promise.resolve();
     requests[1].resolve("current preview");
     await second;
-    expect(report.body.textContent).toBe("current preview");
+    assert.equal(report.body.textContent, "current preview");
     await report.select("staged");
     await report.select("untracked");
-    expect(report.body.textContent).toBe("current preview");
-    expect(loadText).toHaveBeenCalledTimes(2);
+    assert.equal(report.body.textContent, "current preview");
+    assert.equal(loadText.mock.callCount(), 2);
   });
 
   it("keeps index and worktree snapshots separate for both layouts", async () => {
     report = new DiffReport({ data, diffService: bridge, title: "Git Diff" });
-    expect(report.view.getDiffView()).toBe("unified");
+    assert.equal(report.view.getDiffView(), "unified");
     for (const mode of ["unified", "side-by-side"]) {
       await report.view.setDiffView(mode);
       await report.select("staged");
-      expect(report.view.props.multiFilePatch.rawPatch).toBe("-old\n+index\n");
+      assert.equal(report.view.props.multiFilePatch.rawPatch, "-old\n+index\n");
       await report.select("unstaged");
-      expect(report.view.props.multiFilePatch.rawPatch).toBe("-index\n+worktree\n");
-      expect(report.view.getDiffView()).toBe(mode);
-      expect(report.tabs.querySelector(".selected").textContent).toBe("Unstaged Changes");
-      expect(report.view.props.readOnly).toBe(true);
+      assert.equal(report.view.props.multiFilePatch.rawPatch, "-index\n+worktree\n");
+      assert.equal(report.view.getDiffView(), mode);
+      assert.equal(report.tabs.querySelector(".selected").textContent, "Unstaged Changes");
+      assert.equal(report.view.props.readOnly, true);
     }
-    expect(patches.length).toBe(2);
-    expect(views.length).toBe(1);
+    assert.equal(patches.length, 2);
+    assert.equal(views.length, 1);
   });
 
-  it("hands structured files to the diff provider without reparsing their display patch", () => {
+  it("hands structured files to the diff provider without reparsing their display patch", (t) => {
     const files = [
       { oldPath: "example.txt", newPath: "example.txt", status: "modified", hunks: [] },
     ];
     data.sections[0].files = files;
     data.sections[0].rawPatch = "An opaque display string rather than parseable Git output";
-    const parse = spyOn(bridge, "parseDiff").and.throwError("Must not reparse structured files");
-    const filter = spyOn(bridge, "filterDiff").and.throwError("Must not filter structured files");
+    const parse = t.mock.method(bridge, "parseDiff", () => {
+      throw new Error("Must not reparse structured files");
+    });
+    const filter = t.mock.method(bridge, "filterDiff", () => {
+      throw new Error("Must not filter structured files");
+    });
     report = new DiffReport({ data, diffService: bridge, title: "Git Diff" });
-    expect(bridge.buildPatch.calls.mostRecent().args[0].files).toBe(files);
-    expect(parse).not.toHaveBeenCalled();
-    expect(filter).not.toHaveBeenCalled();
+    assert.equal(bridge.buildPatch.mock.calls.at(-1).arguments[0].files, files);
+    assert.equal(parse.mock.callCount(), 0);
+    assert.equal(filter.mock.callCount(), 0);
   });
 
   it("preserves the selected snapshot and layout when refreshing a report", async () => {
@@ -171,22 +177,22 @@ describe("Git command visual diff snapshots", () => {
     await report.update({
       data: { ...data, sections: data.sections.map((section) => ({ ...section })) },
     });
-    expect(report.selected).toBe("unstaged");
-    expect(report.view.getDiffView()).toBe("side-by-side");
-    expect(report.view).toBe(previousView);
-    expect(previousView.destroy).not.toHaveBeenCalled();
-    for (const patch of obsolete) expect(patch.dispose).toHaveBeenCalledTimes(1);
+    assert.equal(report.selected, "unstaged");
+    assert.equal(report.view.getDiffView(), "side-by-side");
+    assert.equal(report.view, previousView);
+    assert.equal(previousView.destroy.mock.callCount(), 0);
+    for (const patch of obsolete) assert.equal(patch.dispose.mock.callCount(), 1);
   });
 
   it("keeps snapshot buttons stable so selecting a tab preserves keyboard focus", async () => {
     report = new DiffReport({ data, diffService: bridge, title: "Git Diff" });
-    jasmine.attachToDOM(report.element);
+    globalThis.attachToDOM(report.element);
     const button = report.tabs.children[1];
     button.focus();
     await report.select("unstaged");
-    expect(report.tabs.children[1]).toBe(button);
-    expect(document.activeElement).toBe(button);
-    expect(button.classList.contains("selected")).toBe(true);
+    assert.equal(report.tabs.children[1], button);
+    assert.equal(document.activeElement, button);
+    assert.equal(button.classList.contains("selected"), true);
   });
 
   it("releases provider-owned state on service loss and recreates it on return", async () => {
@@ -195,18 +201,18 @@ describe("Git command visual diff snapshots", () => {
     const previousView = report.view;
     const previousPatch = patches[0];
     await report.update({ diffService: null });
-    expect(previousView.destroy).toHaveBeenCalledTimes(1);
-    expect(previousPatch.dispose).toHaveBeenCalledTimes(1);
-    expect(report.view).toBeNull();
-    expect(report.body.textContent).toContain("Git Panel diff service is inactive");
-    expect(report.body.textContent).toContain("+index");
+    assert.equal(previousView.destroy.mock.callCount(), 1);
+    assert.equal(previousPatch.dispose.mock.callCount(), 1);
+    assert.equal(report.view, null);
+    assert.ok(report.body.textContent.includes("Git Panel diff service is inactive"));
+    assert.ok(report.body.textContent.includes("+index"));
     await report.update({ diffService: bridge });
-    expect(report.view.getDiffView()).toBe("side-by-side");
-    expect(report.view.props.multiFilePatch).not.toBe(previousPatch);
+    assert.equal(report.view.getDiffView(), "side-by-side");
+    assert.notEqual(report.view.props.multiFilePatch, previousPatch);
   });
 
-  it("replaces the diff service while retaining the chosen snapshot and layout", async () => {
-    const activate = spyOn(lumine.packages, "activatePackage");
+  it("replaces the diff service while retaining the chosen snapshot and layout", async (t) => {
+    const activate = t.mock.method(lumine.packages, "activatePackage", () => {});
     report = new DiffReport({ data, diffService: bridge, title: "Git Diff" });
     await report.select("unstaged");
     await report.view.setDiffView("side-by-side");
@@ -214,28 +220,32 @@ describe("Git command visual diff snapshots", () => {
     const previousPatches = [...patches];
     const replacementPatch = {
       rawPatch: "replacement provider",
-      dispose: jasmine.createSpy("dispose replacement"),
+      dispose: t.mock.fn(),
     };
     const replacement = {
       ...bridge,
-      buildPatch: jasmine.createSpy("replacement patch").and.returnValue(replacementPatch),
+      buildPatch: t.mock.fn(
+        ((value) => () => {
+          return value;
+        })(replacementPatch),
+      ),
     };
     await report.update({ diffService: replacement });
-    expect(previousView.destroy).toHaveBeenCalledTimes(1);
-    for (const patch of previousPatches) expect(patch.dispose).toHaveBeenCalledTimes(1);
-    expect(report.selected).toBe("unstaged");
-    expect(report.view.getDiffView()).toBe("side-by-side");
-    expect(report.view.props.multiFilePatch).toBe(replacementPatch);
-    expect(replacement.buildPatch.calls.mostRecent().args[0]).toBe(data.sections[1]);
-    expect(activate).not.toHaveBeenCalled();
+    assert.equal(previousView.destroy.mock.callCount(), 1);
+    for (const patch of previousPatches) assert.equal(patch.dispose.mock.callCount(), 1);
+    assert.equal(report.selected, "unstaged");
+    assert.equal(report.view.getDiffView(), "side-by-side");
+    assert.equal(report.view.props.multiFilePatch, replacementPatch);
+    assert.equal(replacement.buildPatch.mock.calls.at(-1).arguments[0], data.sections[1]);
+    assert.equal(activate.mock.callCount(), 0);
   });
 
-  it("displays the reason for an older provider without activating another package", () => {
-    const activate = spyOn(lumine.packages, "activatePackage");
+  it("displays the reason for an older provider without activating another package", (t) => {
+    const activate = t.mock.method(lumine.packages, "activatePackage", () => {});
     report = new DiffReport({ data, diffService: {}, title: "Git Diff" });
-    expect(report.body.textContent).toContain("does not provide this view");
-    expect(report.body.textContent).toContain("+index");
-    expect(activate).not.toHaveBeenCalled();
+    assert.ok(report.body.textContent.includes("does not provide this view"));
+    assert.ok(report.body.textContent.includes("+index"));
+    assert.equal(activate.mock.callCount(), 0);
   });
 
   it("keeps an untracked text preview and restores the comparison layout afterwards", async () => {
@@ -247,10 +257,10 @@ describe("Git command visual diff snapshots", () => {
     report = new DiffReport({ data, diffService: bridge, title: "Git Diff" });
     await report.view.setDiffView("side-by-side");
     await report.select("untracked");
-    expect(report.body.textContent).toContain("new contents");
-    expect(report.view).toBeNull();
+    assert.ok(report.body.textContent.includes("new contents"));
+    assert.equal(report.view, null);
     await report.select("staged");
-    expect(report.view.getDiffView()).toBe("side-by-side");
+    assert.equal(report.view.getDiffView(), "side-by-side");
   });
 
   it("releases every source snapshot once on repeated destruction", async () => {
@@ -259,8 +269,8 @@ describe("Git command visual diff snapshots", () => {
     const currentView = report.view;
     report.destroy();
     report.destroy();
-    expect(currentView.destroy).toHaveBeenCalledTimes(1);
-    for (const patch of patches) expect(patch.dispose).toHaveBeenCalledTimes(1);
+    assert.equal(currentView.destroy.mock.callCount(), 1);
+    for (const patch of patches) assert.equal(patch.dispose.mock.callCount(), 1);
   });
 });
 
@@ -269,89 +279,111 @@ describe("Git command asynchronous diff reports", () => {
   let repository;
   let resolveFirst;
 
-  beforeEach(() => {
-    const Controller = require("../lib/controller");
+  beforeEach((t) => {
+    const Controller = require("../../lib/controller");
     controller = Object.create(Controller.prototype);
     controller.reportRequests = new Map();
     controller.commitRequest = 0;
     controller.outputs = {
-      show: jasmine.createSpy("show output").and.resolveTo(),
+      show: t.mock.fn(async () => {}),
       destroy: () => {},
     };
     controller.modals = { destroy: () => {} };
-    repository = { getWorkingDirectory: () => __dirname };
+    repository = {
+      getWorkingDirectory: () => __dirname,
+    };
   });
 
-  it("ignores an older result after a newer request for the same pane", async () => {
+  it("ignores an older result after a newer request for the same pane", async (t) => {
     const first = new Promise((resolve) => (resolveFirst = resolve));
-    const newer = { sections: [], workingDirectory: __dirname };
-    spyOn(controller, "diffData").and.returnValues(first, Promise.resolve(newer));
+    const newer = {
+      sections: [],
+      workingDirectory: __dirname,
+    };
+    t.mock.method(
+      controller,
+      "diffData",
+      (
+        (values) => () =>
+          values.shift()
+      )([first, Promise.resolve(newer)]),
+    );
     const pending = controller.showDiff(repository, "diff", "Git Diff");
     await controller.showDiff(repository, "diff", "Git Diff");
-    expect(controller.diffData.calls.first().args[2].signal.aborted).toBeTrue();
+    assert.equal(controller.diffData.mock.calls.at(0).arguments[2].signal.aborted, true);
     resolveFirst({ sections: [], workingDirectory: "obsolete" });
     await pending;
-    expect(controller.outputs.show).toHaveBeenCalledTimes(1);
-    expect(controller.outputs.show.calls.mostRecent().args[1].diffData).toBe(newer);
+    assert.equal(controller.outputs.show.mock.callCount(), 1);
+    assert.equal(controller.outputs.show.mock.calls.at(-1).arguments[1].diffData, newer);
   });
 
   for (const [action, read, field] of [
     ["logCurrentFile", "getCommits", "commits"],
     ["blameCurrentFile", "getBlame", "lines"],
   ]) {
-    it(`abandons ${action} before formatting after its source is retired`, async () => {
+    it(`abandons ${action} before formatting after its source is retired`, async (t) => {
       const editor = lumine.workspace.buildTextEditor();
       const file = require("node:path").join(lumine.getConfigDirPath(), "report.txt");
       const pending = Promise.withResolvers();
-      const access = jasmine.createSpy("format report").and.returnValue([]);
+      const mockResult = [];
+      const access = t.mock.fn(() => mockResult);
       repository.posixRelativePath = () => "report.txt";
-      repository[read] = jasmine.createSpy(read).and.returnValue(pending.promise);
-      spyOn(lumine.repositories, "getForPath").and.returnValue(repository);
+      repository[read] = t.mock.fn(
+        ((value) => () => {
+          return value;
+        })(pending.promise),
+      );
+      const getForPathResult = repository;
+      t.mock.method(lumine.repositories, "getForPath", () => getForPathResult);
       try {
         editor.getBuffer().setPath(file);
         const request = controller[action]({ context: { editor, path: file, repository } });
-        const signal = repository[read].calls.first().args.at(-1).signal;
+        const signal = repository[read].mock.calls.at(0).arguments.at(-1).signal;
         if (action === "logCurrentFile") editor.destroy();
         else {
           editor.getBuffer().setPath(file + ".moved");
           editor.getBuffer().setPath(file);
         }
-        expect(signal.aborted).toBeTrue();
+        assert.equal(signal.aborted, true);
         pending.resolve(Object.defineProperty({}, field, { get: access }));
         await request;
-        expect(access).not.toHaveBeenCalled();
-        expect(controller.outputs.show).not.toHaveBeenCalled();
-        expect(controller.reportRequests.size).toBe(0);
+        assert.equal(access.mock.callCount(), 0);
+        assert.equal(controller.outputs.show.mock.callCount(), 0);
+        assert.ok(controller.reportRequests.size === 0);
       } finally {
         editor.destroy();
       }
     });
   }
 
-  it("ignores a pending diff read after controller destruction", async () => {
-    spyOn(controller, "diffData").and.returnValue(
-      new Promise((resolve) => (resolveFirst = resolve)),
-    );
+  it("ignores a pending diff read after controller destruction", async (t) => {
+    const diffDataResult = new Promise((resolve) => (resolveFirst = resolve));
+    t.mock.method(controller, "diffData", () => diffDataResult);
     const pending = controller.showDiff(repository, "diff", "Git Diff");
     controller.destroy();
-    resolveFirst({ sections: [], workingDirectory: __dirname });
+    resolveFirst({
+      sections: [],
+      workingDirectory: __dirname,
+    });
     await pending;
-    expect(controller.outputs.show).not.toHaveBeenCalled();
+    assert.equal(controller.outputs.show.mock.callCount(), 0);
   });
 
-  it("does not replace a newer input workflow with a delayed commit preview", async () => {
+  it("does not replace a newer input workflow with a delayed commit preview", async (t) => {
     controller.modals.inputRevision = 0;
-    controller.modals.showInput = jasmine.createSpy("show commit dialog");
+    controller.modals.showInput = t.mock.fn();
     controller.getRepository = () => repository;
     controller.isProtected = () => Promise.resolve(false);
-    spyOn(controller, "diffData").and.returnValue(
-      new Promise((resolve) => (resolveFirst = resolve)),
-    );
+    const diffDataResult2 = new Promise((resolve) => (resolveFirst = resolve));
+    t.mock.method(controller, "diffData", () => diffDataResult2);
     const pending = controller.commitDialog({});
     await Promise.resolve();
     controller.modals.inputRevision++;
-    resolveFirst({ sections: [], workingDirectory: __dirname });
+    resolveFirst({
+      sections: [],
+      workingDirectory: __dirname,
+    });
     await pending;
-    expect(controller.modals.showInput).not.toHaveBeenCalled();
+    assert.equal(controller.modals.showInput.mock.callCount(), 0);
   });
 });

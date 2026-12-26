@@ -1,10 +1,12 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path");
 describe("Saved staging feedback", () => {
   let directory, root, repository, editor, controller;
   beforeEach(async () => {
-    jasmine.useRealClock();
     root = fs.realpathSync.native(os.tmpdir());
     directory = fs.realpathSync.native(fs.mkdtempSync(path.join(root, "git-stage-feedback-")));
     repository = await lumine.repositories.initialize(directory, { initialBranch: "main" });
@@ -38,36 +40,54 @@ describe("Saved staging feedback", () => {
       retryDelay: 50,
     });
   });
-  it("reports that actual unsaved editor edits were excluded while retaining saved disk staging", async () => {
+  it("reports that actual unsaved editor edits were excluded while retaining saved disk staging", async (t) => {
     editor.setText("unsaved editor version\n");
-    const success = spyOn(lumine.notifications, "addSuccess");
+    const success = t.mock.method(lumine.notifications, "addSuccess", () => {});
     await controller.perform("stage-current-file");
     const indexed = await repository
       .getOperations()
       .executeGit(["show", ":example.txt"], { readOnly: true });
-    expect(indexed.stdout).toBe("saved disk version\n");
-    expect(editor.getText()).toBe("unsaved editor version\n");
-    expect(editor.getFileState()).toBe("modified");
-    expect(success).toHaveBeenCalledWith(
-      "Staged saved version of example.txt; unsaved editor changes were excluded",
+    assert.equal(indexed.stdout, "saved disk version\n");
+    assert.equal(editor.getText(), "unsaved editor version\n");
+    assert.equal(editor.getFileState(), "modified");
+    assert.ok(
+      success.mock.calls.some((call) =>
+        isDeepStrictEqual(call.arguments, [
+          "Staged saved version of example.txt; unsaved editor changes were excluded",
+        ]),
+      ),
     );
   });
-  it("keeps ordinary staging feedback for a saved editor", async () => {
-    const success = spyOn(lumine.notifications, "addSuccess");
+  it("keeps ordinary staging feedback for a saved editor", async (t) => {
+    const success = t.mock.method(lumine.notifications, "addSuccess", () => {});
     await controller.perform("stage-current-file");
-    expect(success).toHaveBeenCalledWith("Staged example.txt");
-  });
-  it("keeps current staging failures and does not announce success", async () => {
-    spyOn(repository.getOperations(), "stageFiles").and.rejectWith(
-      new Error("Controlled stage failed"),
+    assert.ok(
+      success.mock.calls.some((call) => isDeepStrictEqual(call.arguments, ["Staged example.txt"])),
     );
-    const error = spyOn(lumine.notifications, "addError"),
-      success = spyOn(lumine.notifications, "addSuccess");
+  });
+  it("keeps current staging failures and does not announce success", async (t) => {
+    t.mock.method(
+      repository.getOperations(),
+      "stageFiles",
+      ((value) => () => {
+        return Promise.reject(value);
+      })(new Error("Controlled stage failed")),
+    );
+    const error = t.mock.method(lumine.notifications, "addError", () => {}),
+      success = t.mock.method(lumine.notifications, "addSuccess", () => {});
     await controller.perform("stage-current-file");
-    expect(success).not.toHaveBeenCalled();
-    expect(error).toHaveBeenCalledWith("Git stage-current-file failed", {
-      detail: "Controlled stage failed",
-      dismissable: true,
-    });
+    assert.equal(success.mock.callCount(), 0);
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        error.mock.calls,
+        [
+          "Git stage-current-file failed",
+          {
+            detail: "Controlled stage failed",
+            dismissable: true,
+          },
+        ],
+      ),
+    );
   });
 });
