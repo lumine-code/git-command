@@ -224,11 +224,7 @@ describe("Git command visual diff snapshots", () => {
     };
     const replacement = {
       ...bridge,
-      buildPatch: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(replacementPatch),
-      ),
+      buildPatch: t.mock.fn(() => replacementPatch),
     };
     await report.update({ diffService: replacement });
     assert.equal(previousView.destroy.mock.callCount(), 1);
@@ -303,10 +299,7 @@ describe("Git command asynchronous diff reports", () => {
     t.mock.method(
       controller,
       "diffData",
-      (
-        (values) => () =>
-          values.shift()
-      )([first, Promise.resolve(newer)]),
+      globalThis.mockResult.sequence([first, Promise.resolve(newer)]),
     );
     const pending = controller.showDiff(repository, "diff", "Git Diff");
     await controller.showDiff(repository, "diff", "Git Diff");
@@ -328,11 +321,7 @@ describe("Git command asynchronous diff reports", () => {
       const mockResult = [];
       const access = t.mock.fn(() => mockResult);
       repository.posixRelativePath = () => "report.txt";
-      repository[read] = t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(pending.promise),
-      );
+      repository[read] = t.mock.fn(globalThis.mockResult.value(pending.promise));
       const getForPathResult = repository;
       t.mock.method(lumine.repositories, "getForPath", () => getForPathResult);
       try {

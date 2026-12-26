@@ -63,9 +63,7 @@ describe("Saved staging feedback", () => {
     t.mock.method(
       repository.getOperations(),
       "stageFiles",
-      ((value) => () => {
-        return Promise.reject(value);
-      })(new Error("Controlled stage failed")),
+      globalThis.mockResult.reject(new Error("Controlled stage failed")),
     );
     const error = t.mock.method(lumine.notifications, "addError", () => {}),
       success = t.mock.method(lumine.notifications, "addSuccess", () => {});

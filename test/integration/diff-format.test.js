@@ -40,9 +40,7 @@ describe("Git diff display", () => {
     const repository = {
       ensureStatusSnapshot: () => Promise.resolve({ head: { unborn: true }, files: [] }),
       getDiff: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(Promise.resolve({ schemaVersion: 1, files: [], rawPatch: "" })),
+        globalThis.mockResult.value(Promise.resolve({ schemaVersion: 1, files: [], rawPatch: "" })),
       ),
     };
 

@@ -5,21 +5,13 @@ describe("Git history consumers", () => {
   it("requests all refs without passing a Git CLI flag as a revision", async (t) => {
     const controller = Object.create(Controller.prototype);
     const repository = {
-      getCommits: t.mock.fn(
-        ((value) => () => {
-          return Promise.resolve(value);
-        })({ commits: [] }),
-      ),
+      getCommits: t.mock.fn(globalThis.mockResult.resolve({ commits: [] })),
     };
     controller.getRepository = () => repository;
     const pendingSelection = {};
     controller.modals = {
       pendingSelection,
-      showSelection: t.mock.fn(
-        ((value) => () => {
-          return Promise.resolve(value);
-        })(pendingSelection),
-      ),
+      showSelection: t.mock.fn(() => Promise.resolve(pendingSelection)),
       updateSelection: t.mock.fn(async () => {}),
     };
 
