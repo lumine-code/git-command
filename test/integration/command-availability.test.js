@@ -71,10 +71,7 @@ describe("Git Command availability", () => {
 
   it("does not treat ignored-only files or excluded untracked files as actionable changes", () => {
     const { parseStatusSnapshot } = require(
-      require("node:path").join(
-        lumine.application.getResourcePath(),
-        "src/repository-status-snapshot",
-      ),
+      require("node:path").join(lumine.application.getResourcePath(), "src/git/status-snapshot"),
     );
     const head = `# branch.oid ${"a".repeat(40)}\0# branch.head main\0`;
     status = parseStatusSnapshot(`${head}! build/\0`, { includesIgnored: true });
