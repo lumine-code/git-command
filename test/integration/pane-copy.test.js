@@ -58,6 +58,6 @@ describe("Git command output resource ownership", () => {
     assert.equal(next.isDestroyed(), true);
     assert.ok(!lumine.workspace.paneForItem(source));
     assert.ok(!lumine.workspace.paneForItem(next));
-    assert.ok(manager.allViews.size === 0);
+    assert.equal(manager.allViews.size, 0);
   });
 });

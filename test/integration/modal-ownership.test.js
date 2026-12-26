@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -251,12 +250,7 @@ describe("Git command modal completion ownership", () => {
 
     assert.equal((await operations.executeGit(["stash", "list"], { readOnly: true })).stdout, "");
     assert.equal(controller.modals.secondarySelectListHost.isVisible(), false);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        success.mock.calls,
-        [`Dropped ${stash.reference}`],
-      ),
-    );
+    globalThis.assertCalledWith(success, `Dropped ${stash.reference}`);
   });
 
   for (const operation of ["stashPop", "stashDrop"]) {

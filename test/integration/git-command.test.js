@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -487,15 +486,10 @@ describe("git-command", () => {
 
     await controller.openChangedFiles();
 
-    assert.deepEqual(
-      open.mock.calls.map((call) => call.arguments),
-      [[path.join(repository.getWorkingDirectory(), "example.txt"), { activatePane: false }]],
-    );
-    assert.ok(
-      notification.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, ["Opened 1 changed file"]),
-      ),
-    );
+    assert.deepEqual(globalThis.callArgs(open), [
+      [path.join(repository.getWorkingDirectory(), "example.txt"), { activatePane: false }],
+    ]);
+    globalThis.assertCalledWith(notification, "Opened 1 changed file");
   });
 
   it("previews and quick-commits the active file", async () => {

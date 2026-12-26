@@ -84,7 +84,7 @@ describe("Untracked file previews", () => {
 
     const text = await readUntrackedPreviews(directory, fileNames, 1_000);
     assert.ok(peakReads <= 4);
-    assert.ok(activeReads === 0);
+    assert.equal(activeReads, 0);
     assert.ok(bytesRead <= 256 * 1024);
     assert.equal(open.mock.callCount(), MAX_UNTRACKED_PREVIEW_FILES);
     assert.ok(

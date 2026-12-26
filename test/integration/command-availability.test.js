@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const isActionAvailable = require("../../lib/command-availability");
 
 describe("Git Command availability", () => {
@@ -167,11 +166,7 @@ describe("Git Command availability", () => {
       isActionAvailable("stage-current-file", { context: { fileEditor, embeddedEditor } }),
       true,
     );
-    assert.ok(
-      lumine.repositories.getForPath.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, ["/project/notebook.ipynb"]),
-      ),
-    );
+    globalThis.assertCalledWith(lumine.repositories.getForPath, "/project/notebook.ipynb");
   });
 });
 
@@ -196,7 +191,7 @@ describe("Git Command picker availability after repositories close", () => {
     });
     assert.equal(lumine.workspace.getActiveTextEditor(), undefined);
     assert.equal(lumine.commands.canDispatch(target, name), false);
-    assert.ok(main.commandLists.size === 0);
+    assert.equal(main.commandLists.size, 0);
     const list = main.ensureCommandList();
     list.toggle();
     assert.equal(lumine.commands.canDispatch(target, name), true);

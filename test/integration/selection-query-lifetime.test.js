@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path");
@@ -99,17 +98,9 @@ describe("Git selection metadata request ownership", () => {
     const error = t.mock.method(lumine.notifications, "addError", () => {});
     gate.reject(new Error("current metadata"));
     await gate.task;
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        error.mock.calls,
-        [
-          "Git checkout failed",
-          {
-            detail: "current metadata",
-            dismissable: true,
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(error, "Git checkout failed", {
+      detail: "current metadata",
+      dismissable: true,
+    });
   });
 });

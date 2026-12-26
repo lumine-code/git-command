@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path");
@@ -50,20 +49,15 @@ describe("Saved staging feedback", () => {
     assert.equal(indexed.stdout, "saved disk version\n");
     assert.equal(editor.getText(), "unsaved editor version\n");
     assert.equal(editor.getFileState(), "modified");
-    assert.ok(
-      success.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [
-          "Staged saved version of example.txt; unsaved editor changes were excluded",
-        ]),
-      ),
+    globalThis.assertCalledWith(
+      success,
+      "Staged saved version of example.txt; unsaved editor changes were excluded",
     );
   });
   it("keeps ordinary staging feedback for a saved editor", async (t) => {
     const success = t.mock.method(lumine.notifications, "addSuccess", () => {});
     await controller.perform("stage-current-file");
-    assert.ok(
-      success.mock.calls.some((call) => isDeepStrictEqual(call.arguments, ["Staged example.txt"])),
-    );
+    globalThis.assertCalledWith(success, "Staged example.txt");
   });
   it("keeps current staging failures and does not announce success", async (t) => {
     t.mock.method(
@@ -77,17 +71,9 @@ describe("Saved staging feedback", () => {
       success = t.mock.method(lumine.notifications, "addSuccess", () => {});
     await controller.perform("stage-current-file");
     assert.equal(success.mock.callCount(), 0);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        error.mock.calls,
-        [
-          "Git stage-current-file failed",
-          {
-            detail: "Controlled stage failed",
-            dismissable: true,
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(error, "Git stage-current-file failed", {
+      detail: "Controlled stage failed",
+      dismissable: true,
+    });
   });
 });

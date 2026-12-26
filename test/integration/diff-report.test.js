@@ -349,7 +349,7 @@ describe("Git command asynchronous diff reports", () => {
         await request;
         assert.equal(access.mock.callCount(), 0);
         assert.equal(controller.outputs.show.mock.callCount(), 0);
-        assert.ok(controller.reportRequests.size === 0);
+        assert.equal(controller.reportRequests.size, 0);
       } finally {
         editor.destroy();
       }
