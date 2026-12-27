@@ -59,14 +59,12 @@ describe("git-command", () => {
     for (const additional of additionalRepositories) lumine.repositories.forget(additional);
     lumine.config.unset("git.protectCommits");
     lumine.config.unset("git.protectPushes");
-    try {
-      fs.rmSync(workingDirectory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-      for (const directory of additionalDirectories) {
-        fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-      }
-    } catch {
-      // Windows can retain a short-lived worker handle after a Git operation.
-    }
+    await lumine.fileWatchClient.settlePendingTeardown();
+    await Promise.all(
+      [workingDirectory, ...additionalDirectories].map((directory) =>
+        fs.promises.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }),
+      ),
+    );
   });
 
   async function anotherRepository() {
@@ -115,6 +113,45 @@ describe("git-command", () => {
       "Git command",
     );
     assert.equal(commands.find(({ name }) => name === "git-command:commit").modal, "Commit");
+  });
+
+  it("does not treat ignored-only files or excluded untracked files as actionable changes", async () => {
+    const target = lumine.workspace.getElement();
+    const available = (action) => lumine.commands.canDispatch(target, "git-command:" + action);
+    const actions = ["stage-all-and-commit", "diff-all", "open-changed-files"];
+    lumine.repositories.setActiveRepository(repository, { pin: true });
+
+    // Keep ignore policy inside this test's repository and exercise the real
+    // worker snapshot rather than depending on its internal parser path.
+    const info = path.join(repository.getPath(), "info");
+    fs.mkdirSync(info, { recursive: true });
+    fs.appendFileSync(path.join(info, "exclude"), "\n/build/\n!/new-file.txt\n");
+    fs.mkdirSync(path.join(workingDirectory, "build"));
+    fs.writeFileSync(path.join(workingDirectory, "build", "ignored.txt"), "output\n");
+    const ignored = await repository.refreshStatusSnapshot({ includeIgnored: true });
+    assert.ok(ignored.head.oid);
+    assert.ok(ignored.counts.ignored > 0);
+    assert.equal(ignored.counts.untracked, 0);
+    assert.equal(ignored.counts.staged + ignored.counts.unstaged + ignored.counts.conflicted, 0);
+    for (const action of [...actions, "stash"]) assert.equal(available(action), false, action);
+
+    fs.writeFileSync(path.join(workingDirectory, "new-file.txt"), "untracked\n");
+    const pending = await repository.refreshStatusSnapshot({ includeIgnored: true });
+    assert.equal(pending.counts.untracked, 1);
+    assert.equal(pending.counts.unstaged, 1);
+    assert.equal(pending.counts.staged + pending.counts.conflicted, 0);
+    for (const action of actions) assert.equal(available(action), true, action);
+    const key = "git-command.stashIncludeUntracked";
+    const previous = lumine.config.get(key, { sources: [lumine.config.mainSource] });
+    try {
+      lumine.config.set(key, false);
+      assert.equal(available("stash"), false);
+      lumine.config.set(key, true);
+      assert.equal(available("stash"), true);
+    } finally {
+      if (previous === undefined) lumine.config.unset(key);
+      else lumine.config.set(key, previous);
+    }
   });
 
   it("routes a dispatched action through the controller", (t) => {

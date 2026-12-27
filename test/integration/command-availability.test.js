@@ -69,21 +69,6 @@ describe("Git Command availability", () => {
     assert.equal(isActionAvailable("stage-current-file", {}), false);
   });
 
-  it("does not treat ignored-only files or excluded untracked files as actionable changes", () => {
-    const { parseStatusSnapshot } = require(
-      require("node:path").join(lumine.application.getResourcePath(), "src/git/status-snapshot"),
-    );
-    const head = `# branch.oid ${"a".repeat(40)}\0# branch.head main\0`;
-    status = parseStatusSnapshot(`${head}! build/\0`, { includesIgnored: true });
-    for (const action of ["stage-all-and-commit", "diff-all", "open-changed-files", "stash"])
-      assert.equal(isActionAvailable(action, {}), false, action);
-    status = parseStatusSnapshot(`${head}? new-file.txt\0`, { includesIgnored: true });
-    lumine.config.set("git-command.stashIncludeUntracked", false);
-    assert.equal(isActionAvailable("stash", {}), false);
-    lumine.config.set("git-command.stashIncludeUntracked", true);
-    assert.equal(isActionAvailable("stash", {}), true);
-  });
-
   it("refreshes an open stash menu when untracked-file policy changes", async () => {
     globalThis.attachToDOM(lumine.workspace.getElement());
     status.counts = { staged: 0, unstaged: 1, conflicted: 0, untracked: 1 };
