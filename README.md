@@ -78,6 +78,7 @@ You can adjust the package's panes and modal content in your `styles.css`:
 
 ## Services
 
+- `tree-view.sorting`: consumed to order paths in the Git Status report.
 - `background-tips.provider`: provided to background tips to describe the Git command picker.
 - `git-panel.diff`: consumed from Git Panel to render structured diffs with the shared Unified and Side by Side layouts.
 

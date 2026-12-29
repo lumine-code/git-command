@@ -10,6 +10,33 @@ describe("Git Command native controller", () => {
     await lumine.packages.deactivatePackage("git-command");
   });
 
+  it("orders the status report by destination while keeping the Git snapshot intact", async (t) => {
+    const files = Object.freeze([
+      { path: "a.js", indexStatus: "M" },
+      { path: "b.js", ignored: true },
+      { path: "src/z.js", originalPath: "old.js", indexStatus: "R" },
+    ]);
+    const snapshot = { files, counts: { total: 2, staged: 2, unstaged: 0, conflicted: 0 } };
+    const repository = {
+      getWorkingDirectory: () => "/project",
+      ensureStatusSnapshot: async () => snapshot,
+    };
+    const lease = main.consumeTreeViewSorting({
+      sortPaths: async (items, { getPath }) => {
+        assert.deepEqual(items.map(getPath), ["a.js", "src/z.js"]);
+        return items.toReversed();
+      },
+    });
+    const controller = main.ensureController();
+    const output = t.mock.method(controller, "showOutput", async () => {});
+    await controller.showStatus({ context: { repository } });
+    lease.dispose();
+    await controller.showStatus({ context: { repository } });
+    const content = output.mock.calls.map((call) => call.arguments[3]);
+    assert.deepEqual(content[0].split("\n").slice(-2), ["R  old.js -> src/z.js", "M  a.js"]);
+    assert.deepEqual(content[1].split("\n").slice(-2), ["M  a.js", "R  old.js -> src/z.js"]);
+  });
+
   function testWindow() {
     let close;
     return {
