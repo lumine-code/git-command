@@ -76,6 +76,14 @@
   margin: 0 var(--ui-spacing, 10px) var(--ui-spacing, 10px);
 }
 
+.git-command-output-host {
+  height: 100%;
+}
+
+.git-command-output-host[data-pane-layout-inactive]:not([data-retain-pane-layout]) {
+  display: none;
+}
+
 .git-command-output {
   display: flex;
   flex-direction: column;
