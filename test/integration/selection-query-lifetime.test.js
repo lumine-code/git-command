@@ -100,7 +100,7 @@ describe("Git selection metadata request ownership", () => {
     await gate.task;
     globalThis.assertCalledWith(error, "Git checkout failed", {
       detail: "current metadata",
-      dismissable: true,
+      persistent: true,
     });
   });
 });

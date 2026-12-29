@@ -71,7 +71,7 @@ describe("Saved staging feedback", () => {
     assert.equal(success.mock.callCount(), 0);
     globalThis.assertCalledWith(error, "Git stage-current-file failed", {
       detail: "Controlled stage failed",
-      dismissable: true,
+      persistent: true,
     });
   });
 });
