@@ -102,6 +102,12 @@ describe("git-command", () => {
       main.commandList.selectList.getItems().toSorted(byAction),
       ACTIONS.toSorted(byAction),
     );
+    for (const { action, icon } of ACTIONS) assert.ok(lumine.icons.has(icon), action);
+    const list = main.commandList.selectList.getElement();
+    assert.equal(
+      list.querySelector(".primary-line.icon-trashcan .primary-text")?.textContent,
+      "Restore current file",
+    );
     assert.ok(
       main.commandList.selectList.getElement().querySelectorAll(".select-list-separator").length >
         0,
@@ -252,12 +258,13 @@ describe("git-command", () => {
       branch: "topic",
       label: "topic",
       detail: "Local branch",
-      icon: "icon-git-branch",
+      icon: "git-branch",
     };
 
     await controller.modals.showSelection({ items: [item], onConfirm });
     const list = controller.modals.selectList;
     assert.equal(list.getSelectedItemId(), "branch:topic");
+    assert.ok(list.getElement().querySelector(".primary-line.icon-git-branch"));
     const result = await list.confirmSelection();
 
     assert.equal(result.action.disposition, "stay");
